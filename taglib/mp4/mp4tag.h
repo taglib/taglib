@@ -49,6 +49,10 @@ namespace TagLib {
         ~Tag() override;
         Tag(const Tag &) = delete;
         Tag &operator=(const Tag &) = delete;
+        /*!
+         * Saves the tag. QuickTime keyed metadata is currently read-only:
+         * returns false if the tag was edited, or true for an unchanged tag.
+         */
         bool save();
 
         String title() const override;

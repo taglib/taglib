@@ -156,6 +156,8 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testEmptyValuesRemoveItems);
   CPPUNIT_TEST(testRemoveMetadata);
   CPPUNIT_TEST(testNonFullMetaAtom);
+  CPPUNIT_TEST(testKeyedMetadata);
+  CPPUNIT_TEST(testKeyedMetadataSave);
   CPPUNIT_TEST(testItemFactory);
   CPPUNIT_TEST(testNonPrintableAtom);
   CPPUNIT_TEST(testChapterListWrite);
@@ -907,6 +909,31 @@ public:
         copy.fileName(),
         testFilePath("no-tags.m4a")));
     }
+  }
+
+  void testKeyedMetadata()
+  {
+    // FFmpeg -movflags +use_metadata_tags, with title, com.apple.quicktime.artist,
+    // album and a private session_id key.
+    MP4::File f(TEST_FILE_PATH_C("keyed.m4a"));
+    CPPUNIT_ASSERT(f.isValid());
+    CPPUNIT_ASSERT_EQUAL(String("Call 17"), f.tag()->title());
+    CPPUNIT_ASSERT_EQUAL(String("Test caller"), f.tag()->artist());
+    CPPUNIT_ASSERT_EQUAL(String("Support calls"), f.tag()->album());
+    CPPUNIT_ASSERT_EQUAL(StringList("Test caller"), f.properties()["ARTIST"]);
+  }
+
+  void testKeyedMetadataSave()
+  {
+    const ByteVector original = PlainFile(TEST_FILE_PATH_C("keyed.m4a")).readAll();
+    ByteVectorStream stream(original);
+    MP4::File f(&stream);
+    CPPUNIT_ASSERT(f.save());
+    CPPUNIT_ASSERT_EQUAL(original, *stream.data());
+
+    f.tag()->setTitle("New title");
+    CPPUNIT_ASSERT(!f.save());
+    CPPUNIT_ASSERT_EQUAL(original, *stream.data());
   }
 
   void testNonFullMetaAtom()

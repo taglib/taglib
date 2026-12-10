@@ -25,6 +25,7 @@
 
 #include "mp4tag.h"
 
+#include <optional>
 #include <utility>
 
 #include "tdebug.h"
@@ -35,6 +36,52 @@
 #include "mp4stem.h"
 
 using namespace TagLib;
+
+namespace {
+  using KeyedItemNames = Map<unsigned int, String>;
+
+  std::optional<KeyedItemNames> keyedItemNames(TagLib::File *file, MP4::Atom *meta)
+  {
+    auto *handler = meta->find("hdlr");
+    if(!handler || handler->length() < 20)
+      return std::nullopt;
+    file->seek(handler->offset() + 16);
+    if(file->readBlock(4) != "mdta")
+      return std::nullopt;
+
+    KeyedItemNames names;
+    auto *keys = meta->find("keys");
+    if(!keys || keys->length() < 16)
+      return names;
+
+    static const Map<ByteVector, String> knownNames {
+      {"title", "\251nam"}, {"artist", "\251ART"}, {"album", "\251alb"},
+      {"com.apple.quicktime.title", "\251nam"},
+      {"com.apple.quicktime.artist", "\251ART"},
+      {"com.apple.quicktime.album", "\251alb"}
+    };
+
+    // ilst atom names are one-based indices into the keys table.
+    file->seek(keys->offset() + 12);
+    const auto count = file->readBlock(4).toUInt();
+    const auto end = keys->offset() + keys->length();
+    auto pos = file->tell();
+    for(unsigned int i = 0; i < count && end - pos >= 8; ++i) {
+      file->seek(pos);
+      const ByteVector header = file->readBlock(8);
+      const auto size = header.toUInt();
+      if(size < 8 || size > end - pos)
+        break;
+      if(header.mid(4, 4) == "mdta" && size - 8 < sizeof("com.apple.quicktime.artist")) {
+        const auto name = knownNames.value(file->readBlock(size - 8));
+        if(!name.isEmpty())
+          names[i + 1] = name;
+      }
+      pos += size;
+    }
+    return names;
+  }
+}  // namespace
 
 class MP4::Tag::TagPrivate
 {
@@ -51,6 +98,7 @@ public:
   TagLib::File *file { nullptr };
   Atoms *atoms { nullptr };
   ItemMap items;
+  std::optional<ItemMap> originalKeyedItems;
 };
 
 MP4::Tag::Tag() :
@@ -65,14 +113,19 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
   d->file = file;
   d->atoms = atoms;
 
-  const MP4::Atom *ilst = atoms->find("moov", "udta", "meta", "ilst");
+  auto *meta = atoms->find("moov", "udta", "meta");
+  const auto names = meta ? keyedItemNames(file, meta) : std::nullopt;
+  const MP4::Atom *ilst = meta ? meta->find("ilst") : nullptr;
   if(ilst) {
     for(const auto &atom : ilst->children()) {
+      const String keyedName = names ? names->value(atom->name().toUInt()) : String();
+      if(names && keyedName.isEmpty())
+        continue;
       file->seek(atom->offset() + 8);
       ByteVector data = d->file->readBlock(atom->length() - 8);
       if(const auto &[name, itm] = d->factory->parseItem(atom, data);
         itm.isValid()) {
-        addItem(name, itm);
+        addItem(names ? keyedName : name, itm);
       }
     }
   }
@@ -86,6 +139,8 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
       addItem(name, itm);
     }
   }
+  if(names)
+    d->originalKeyedItems = d->items;
 }
 
 MP4::Tag::~Tag() = default;
@@ -108,6 +163,14 @@ MP4::Tag::renderAtom(const ByteVector &name, const ByteVector &data) const
 bool
 MP4::Tag::save()
 {
+  // Rendering these items as iTunes atoms would discard the keyed metadata.
+  if(d->originalKeyedItems) {
+    if(d->items == *d->originalKeyedItems)
+      return true;
+    debug("MP4: Writing QuickTime keyed metadata is not supported");
+    return false;
+  }
+
   ByteVector ilstData, stemData;
   for(const auto &[name, itm] : std::as_const(d->items)) {
     if(name == "stem"){
@@ -144,6 +207,8 @@ bool
 MP4::Tag::strip()
 {
   d->items.clear();
+  if(d->originalKeyedItems)
+    d->originalKeyedItems->clear();
 
   AtomList path = d->atoms->path("moov", "udta", "meta", "ilst");
   if(path.size() == 4) {
