@@ -181,6 +181,7 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testNeroChaptersAloneWhenNoQT);
   CPPUNIT_TEST(testLazyReadingAndWritingChapters);
   CPPUNIT_TEST(testReadingChaptersAfterSave);
+  CPPUNIT_TEST(testFragmentedDuration);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -197,6 +198,17 @@ public:
     CPPUNIT_ASSERT_EQUAL(16, f.audioProperties()->bitsPerSample());
     CPPUNIT_ASSERT_EQUAL(false, f.audioProperties()->isEncrypted());
     CPPUNIT_ASSERT_EQUAL(MP4::Properties::AAC, f.audioProperties()->codec());
+  }
+
+  // Fragmented MP4 keeps the duration out of mvhd and mdhd, which stay at
+  // zero, and stores it in mvex/mehd and the segment index instead.
+  void testFragmentedDuration()
+  {
+    MP4::File f(TEST_FILE_PATH_C("fmp4.m4a"));
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(5000, f.audioProperties()->lengthInMilliseconds());
+    CPPUNIT_ASSERT_EQUAL(2, f.audioProperties()->channels());
+    CPPUNIT_ASSERT_EQUAL(48000, f.audioProperties()->sampleRate());
   }
 
   void testPropertiesAACWithoutBitrate()
