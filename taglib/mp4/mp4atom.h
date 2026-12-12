@@ -136,6 +136,8 @@ namespace TagLib {
       const AtomList &atoms() const;
 
     private:
+      friend class Tag;
+      void read(File *file);
       class AtomsPrivate;
       TAGLIB_MSVC_SUPPRESS_WARNING_NEEDS_TO_HAVE_DLL_INTERFACE
       std::unique_ptr<AtomsPrivate> d;

@@ -158,6 +158,7 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testNonFullMetaAtom);
   CPPUNIT_TEST(testKeyedMetadata);
   CPPUNIT_TEST(testKeyedMetadataSave);
+  CPPUNIT_TEST(testKeyedMetadataAdd);
   CPPUNIT_TEST(testItemFactory);
   CPPUNIT_TEST(testNonPrintableAtom);
   CPPUNIT_TEST(testChapterListWrite);
@@ -931,9 +932,45 @@ public:
     CPPUNIT_ASSERT(f.save());
     CPPUNIT_ASSERT_EQUAL(original, *stream.data());
 
-    f.tag()->setTitle("New title");
+    const String title("Réunion", String::UTF8);
+    f.tag()->setTitle(title);
+    f.tag()->setArtist("Another caller");
+    f.tag()->setAlbum("");
+    CPPUNIT_ASSERT(f.save());
+    {
+      MP4::File reopened(&stream);
+      CPPUNIT_ASSERT_EQUAL(title, reopened.tag()->title());
+      CPPUNIT_ASSERT_EQUAL(String("Another caller"), reopened.tag()->artist());
+      CPPUNIT_ASSERT(reopened.tag()->album().isEmpty());
+    }
+    f.tag()->setAlbum("Restored album");
+    CPPUNIT_ASSERT(f.save());
+    MP4::File reopened(&stream);
+    CPPUNIT_ASSERT_EQUAL(String("Restored album"), reopened.tag()->album());
+    CPPUNIT_ASSERT(stream.data()->find("session_id") >= 0);
+    CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
+    const ByteVector saved = *stream.data();
+    f.tag()->setComment("Unsupported field");
     CPPUNIT_ASSERT(!f.save());
-    CPPUNIT_ASSERT_EQUAL(original, *stream.data());
+    CPPUNIT_ASSERT_EQUAL(saved, *stream.data());
+  }
+
+  void testKeyedMetadataAdd()
+  {
+    auto original = PlainFile(TEST_FILE_PATH_C("keyed.m4a")).readAll();
+    original.replace("mdtaalbum", "mdtaother");
+    ByteVectorStream stream(original);
+    MP4::File f(&stream);
+    CPPUNIT_ASSERT(f.tag()->album().isEmpty());
+    f.tag()->setAlbum("New album");
+    CPPUNIT_ASSERT(f.save());
+    f.tag()->setTitle("Another title");
+    CPPUNIT_ASSERT(f.save());
+    MP4::File reopened(&stream);
+    CPPUNIT_ASSERT_EQUAL(String("New album"), reopened.tag()->album());
+    CPPUNIT_ASSERT_EQUAL(String("Another title"), reopened.tag()->title());
+    CPPUNIT_ASSERT(stream.data()->find("mdtaother") >= 0);
+    CPPUNIT_ASSERT(stream.data()->find("Support calls") >= 0);
   }
 
   void testNonFullMetaAtom()
