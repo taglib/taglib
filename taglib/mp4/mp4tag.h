@@ -49,6 +49,10 @@ namespace TagLib {
         ~Tag() override;
         Tag(const Tag &) = delete;
         Tag &operator=(const Tag &) = delete;
+        /*!
+         * Saves the tag. For QuickTime keyed metadata, title, artist and album
+         * can be edited. Changes to other fields return false.
+         */
         bool save();
 
         String title() const override;
@@ -123,6 +127,7 @@ namespace TagLib {
         void updateParents(const AtomList &path, offset_t delta, int ignore = 0);
         void updateOffsets(offset_t delta, offset_t offset);
 
+        bool saveKeyed();
         void saveNew(ByteVector data);
         void saveExisting(ByteVector data, const AtomList &path);
 

@@ -25,6 +25,8 @@
 
 #include "mp4tag.h"
 
+#include <limits>
+#include <optional>
 #include <utility>
 
 #include "tdebug.h"
@@ -35,6 +37,57 @@
 #include "mp4stem.h"
 
 using namespace TagLib;
+
+namespace {
+  using KeyedItemNames = Map<unsigned int, String>;
+
+  const Map<String, ByteVector> keyedFields {
+    {"\251nam", "title"}, {"\251ART", "artist"}, {"\251alb", "album"}
+  };
+
+  std::optional<KeyedItemNames> keyedItemNames(TagLib::File *file, MP4::Atom *meta,
+                                               std::optional<unsigned int> *entryCount = nullptr)
+  {
+    auto *handler = meta->find("hdlr");
+    if(!handler || handler->length() < 20)
+      return std::nullopt;
+    file->seek(handler->offset() + 16);
+    if(file->readBlock(4) != "mdta")
+      return std::nullopt;
+
+    KeyedItemNames names;
+    auto *keys = meta->find("keys");
+    if(!keys || keys->length() < 16)
+      return names;
+
+    // ilst atom names are one-based indices into the keys table.
+    file->seek(keys->offset() + 12);
+    const auto count = file->readBlock(4).toUInt();
+    const auto end = keys->offset() + keys->length();
+    auto pos = file->tell();
+    unsigned int i = 0;
+    for(; i < count && end - pos >= 8; ++i) {
+      file->seek(pos);
+      const ByteVector header = file->readBlock(8);
+      const auto size = header.toUInt();
+      if(size < 8 || size > end - pos)
+        break;
+      if(header.mid(4, 4) == "mdta" && size - 8 < sizeof("com.apple.quicktime.artist")) {
+        const auto name = file->readBlock(size - 8);
+        for(const auto &[item, field] : keyedFields) {
+          if(name == field || name == ByteVector("com.apple.quicktime.") + field) {
+            names[i + 1] = item;
+            break;
+          }
+        }
+      }
+      pos += size;
+    }
+    if(entryCount && i == count && pos == end)
+      *entryCount = count;
+    return names;
+  }
+}  // namespace
 
 class MP4::Tag::TagPrivate
 {
@@ -51,6 +104,7 @@ public:
   TagLib::File *file { nullptr };
   Atoms *atoms { nullptr };
   ItemMap items;
+  std::optional<ItemMap> originalKeyedItems;
 };
 
 MP4::Tag::Tag() :
@@ -65,14 +119,19 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
   d->file = file;
   d->atoms = atoms;
 
-  const MP4::Atom *ilst = atoms->find("moov", "udta", "meta", "ilst");
+  auto *meta = atoms->find("moov", "udta", "meta");
+  const auto names = meta ? keyedItemNames(file, meta) : std::nullopt;
+  const MP4::Atom *ilst = meta ? meta->find("ilst") : nullptr;
   if(ilst) {
     for(const auto &atom : ilst->children()) {
+      const String keyedName = names ? names->value(atom->name().toUInt()) : String();
+      if(names && keyedName.isEmpty())
+        continue;
       file->seek(atom->offset() + 8);
       ByteVector data = d->file->readBlock(atom->length() - 8);
       if(const auto &[name, itm] = d->factory->parseItem(atom, data);
         itm.isValid()) {
-        addItem(name, itm);
+        addItem(names ? keyedName : name, itm);
       }
     }
   }
@@ -86,6 +145,8 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
       addItem(name, itm);
     }
   }
+  if(names)
+    d->originalKeyedItems = d->items;
 }
 
 MP4::Tag::~Tag() = default;
@@ -108,6 +169,9 @@ MP4::Tag::renderAtom(const ByteVector &name, const ByteVector &data) const
 bool
 MP4::Tag::save()
 {
+  if(d->originalKeyedItems)
+    return d->items == *d->originalKeyedItems || saveKeyed();
+
   ByteVector ilstData, stemData;
   for(const auto &[name, itm] : std::as_const(d->items)) {
     if(name == "stem"){
@@ -141,9 +205,108 @@ MP4::Tag::save()
 }
 
 bool
+MP4::Tag::saveKeyed()
+{
+  // Reject unsupported edits before writing any part of the tag.
+  const auto &original = *d->originalKeyedItems;
+  const auto otherItems = [](ItemMap items) {
+    for(const auto &[name, field] : keyedFields)
+      items.erase(name);
+    return items;
+  };
+  if(otherItems(original) != otherItems(d->items))
+    return false;
+
+  auto path = d->atoms->path("moov", "udta", "meta", "ilst");
+  if(path.size() != 4)
+    return false;
+  auto *meta = path[2];
+  std::optional<unsigned int> count;
+  const auto names = keyedItemNames(d->file, meta, &count);
+  if(!names || !count)
+    return false;
+
+  Map<String, unsigned int> indices;
+  for(const auto &[index, name] : *names) {
+    if(!indices.contains(name))
+      indices[name] = index;
+  }
+  // An empty replacement removes the value but leaves its key index reserved.
+  Map<String, ByteVector> changes;
+  ByteVector extraKeys;
+  for(const auto &[name, field] : keyedFields) {
+    if(!d->items.contains(name)) {
+      if(original.contains(name))
+        changes[name] = ByteVector();
+      continue;
+    }
+    const auto item = d->items.value(name);
+    if(original.contains(name) && original.value(name) == item)
+      continue;
+    if(item.type() != Item::Type::StringList)
+      return false;
+    if(!indices.contains(name)) {
+      extraKeys.append(renderAtom("mdta", field));
+      indices[name] = ++*count;
+    }
+    const auto rendered = d->factory->renderItem(name, item);
+    if(rendered.size() < 8)
+      return false;
+    changes[name] = rendered.mid(8);
+  }
+
+  ByteVector ilst;
+  auto missing = changes;
+  for(const auto *child : path.back()->children()) {
+    const auto name = names->value(child->name().toUInt());
+    if(changes.contains(name)) {
+      const auto data = changes.value(name);
+      if(!data.isEmpty())
+        ilst.append(renderAtom(child->name(), data));
+      missing.erase(name);
+    }
+    else {
+      if(child->length() > std::numeric_limits<unsigned int>::max() - ilst.size())
+        return false;
+      d->file->seek(child->offset());
+      const auto bytes = d->file->readBlock(child->length());
+      if(bytes.size() != child->length())
+        return false;
+      ilst.append(bytes);
+    }
+  }
+  for(const auto &[name, data] : std::as_const(missing)) {
+    if(!data.isEmpty())
+      ilst.append(renderAtom(ByteVector::fromUInt(indices.value(name)), data));
+  }
+
+  if(!extraKeys.isEmpty()) {
+    const auto keys = d->atoms->path("moov", "udta", "meta", "keys");
+    const auto length = keys.back()->length();
+    if(length > std::numeric_limits<unsigned int>::max() - extraKeys.size())
+      return false;
+    d->file->seek(keys.back()->offset() + 8);
+    const auto payload = d->file->readBlock(length - 8);
+    if(payload.size() != length - 8)
+      return false;
+    saveExisting(renderAtom("keys", payload.mid(0, 4) + ByteVector::fromUInt(*count) +
+                            payload.mid(8) + extraKeys), keys);
+    d->atoms->read(d->file);
+    path = d->atoms->path("moov", "udta", "meta", "ilst");
+    if(path.size() != 4)
+      return false;
+  }
+  saveExisting(renderAtom("ilst", ilst), path);
+  d->atoms->read(d->file);
+  d->originalKeyedItems = d->items;
+  return true;
+}
+
+bool
 MP4::Tag::strip()
 {
   d->items.clear();
+  d->originalKeyedItems.reset();
 
   AtomList path = d->atoms->path("moov", "udta", "meta", "ilst");
   if(path.size() == 4) {
