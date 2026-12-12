@@ -205,6 +205,76 @@ MP4::Properties::read(File *file, const Atoms *atoms)
       }
     }
   }
+  if(length == 0) {
+    // Fragmented MP4 leaves both mdhd and mvhd at zero and keeps the total
+    // duration in the movie extends header (mvex/mehd) instead. Its duration
+    // is expressed in movie timescale units, so the movie header is read
+    // again for the timescale that the mdhd fallback above discarded.
+    if(const MP4::Atom *mehd = moov->find("mvex", "mehd")) {
+      file->seek(mehd->offset());
+      data = file->readBlock(mehd->length());
+      if(data.size() >= 16) {
+        const unsigned int mehdVersion = data.at(8);
+        if(mehdVersion == 1 && data.size() >= 20) {
+          length = data.toLongLong(12U);
+        }
+        else if(mehdVersion == 0) {
+          length = data.toUInt(12U);
+        }
+        // The mehd duration is in movie timescale units, which the mdhd
+        // fallback above may have replaced with the media timescale.
+        unit = 0;
+        if(const MP4::Atom *mvhd = moov->find("mvhd")) {
+          file->seek(mvhd->offset());
+          data = file->readBlock(mvhd->length());
+          const unsigned int timescalePos = data.size() >= 12 && data.at(8) == 1 ? 28U : 20U;
+          if(data.size() >= timescalePos + 4 && data.toUInt(timescalePos) > 0) {
+            unit = data.toUInt(timescalePos);
+          }
+        }
+        if(unit == 0) {
+          unit = 1000;
+        }
+      }
+    }
+  }
+  if(length == 0) {
+    // Some fragmented files have no mehd either; the segment index (sidx)
+    // carries per fragment durations in its own timescale, so sum them up.
+    // Only the first index at root level is used, which covers the common
+    // single-index DASH layout.
+    const MP4::Atom *sidx = nullptr;
+    for(const auto &root : atoms->atoms()) {
+      if(root->name() == "sidx") {
+        sidx = root;
+        break;
+      }
+    }
+    if(sidx) {
+      file->seek(sidx->offset());
+      data = file->readBlock(sidx->length());
+      if(data.size() >= 32) {
+        const unsigned int sidxVersion = data.at(8);
+        // The atom header (8 bytes) precedes the full box fields, so the
+        // entry count sits at 30 for version 0 and 38 for version 1,
+        // followed by 12 byte entries whose second field is the duration.
+        const unsigned int entryCountPos = sidxVersion == 0 ? 30 : 38;
+        const unsigned int entryPos      = entryCountPos + 2;
+        if(data.size() >= entryPos) {
+          const unsigned int entryCount = data.toUShort(entryCountPos);
+          long long total = 0;
+          for(unsigned int i = 0, pos = entryPos;
+              i < entryCount && pos + 12 <= data.size(); ++i, pos += 12) {
+            total += data.toUInt(pos + 4);
+          }
+          if(total > 0) {
+            unit   = data.toUInt(16U);
+            length = total;
+          }
+        }
+      }
+    }
+  }
   // The mdhd duration is a signed 64 bit field in version 1 and the timescale
   // beside it may be as low as 1, so the millisecond length can land outside
   // int. Converting a double the destination type cannot represent is

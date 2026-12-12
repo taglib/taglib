@@ -38,7 +38,7 @@ namespace {
   constexpr std::array containers {
     "moov", "udta", "mdia", "meta", "ilst",
     "stbl", "minf", "moof", "traf", "trak",
-    "stsd", "stem"
+    "stsd", "stem", "mvex"
   };
   constexpr int MAX_MP4_ATOM_COUNT = 50000;
   constexpr int MAX_MP4_ATOM_COUNT_PER_LEVEL = 50000;
