@@ -25,6 +25,7 @@
 
 #include "mp4itemfactory.h"
 
+#include <iterator>
 #include <mutex>
 #include <utility>
 
@@ -811,15 +812,19 @@ ByteVector ItemFactory::renderFreeForm(
   const String &name, const MP4::Item &item)
 {
   StringList header = StringList::split(name, ":");
-  if(header.size() != 3) {
+  if(header.size() < 3) {
     debug("MP4: Invalid free-form item name \"" + name + "\"");
     return ByteVector();
   }
+  // The name after the mean can contain colons, e.g. COMMENT:DESCRIPTION.
+  String itemName = header[2];
+  for(auto it = std::next(header.begin(), 3); it != header.end(); ++it)
+    itemName += ":" + *it;
   ByteVector data;
   data.append(renderAtom("mean", ByteVector::fromUInt(0) +
                                  header[1].data(String::UTF8)));
   data.append(renderAtom("name", ByteVector::fromUInt(0) +
-                                 header[2].data(String::UTF8)));
+                                 itemName.data(String::UTF8)));
   AtomDataType type = item.atomDataType();
   if(type == TypeUndefined) {
     if(!item.toStringList().isEmpty()) {
