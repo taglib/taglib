@@ -89,6 +89,7 @@ namespace TagLib {
     };
 
     class Atom;
+    class Tag;
     using AtomList = TagLib::List<Atom *>;
     using AtomDataList = TagLib::List<AtomData>;
 
@@ -136,7 +137,7 @@ namespace TagLib {
       const AtomList &atoms() const;
 
     private:
-      friend class Tag;
+      friend class TagLib::MP4::Tag;
       void read(File *file);
       class AtomsPrivate;
       TAGLIB_MSVC_SUPPRESS_WARNING_NEEDS_TO_HAVE_DLL_INTERFACE

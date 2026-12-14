@@ -50,8 +50,8 @@ namespace TagLib {
         Tag(const Tag &) = delete;
         Tag &operator=(const Tag &) = delete;
         /*!
-         * Saves the tag. For QuickTime keyed metadata, title, artist and album
-         * can be edited. Changes to other fields return false.
+         * Saves the tag. QuickTime keyed metadata supports common text fields.
+         * Edits to unsupported fields are skipped.
          */
         bool save();
 

@@ -950,9 +950,19 @@ public:
     CPPUNIT_ASSERT(stream.data()->find("session_id") >= 0);
     CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
     const ByteVector saved = *stream.data();
-    f.tag()->setComment("Unsupported field");
-    CPPUNIT_ASSERT(!f.save());
+    f.tag()->setTrack(7);
+    CPPUNIT_ASSERT(f.save());
     CPPUNIT_ASSERT_EQUAL(saved, *stream.data());
+    f.tag()->setComment("Recorded meeting");
+    f.tag()->setGenre("Speech");
+    f.tag()->setYear(2026);
+    CPPUNIT_ASSERT(f.save());
+    MP4::File updated(&stream);
+    CPPUNIT_ASSERT_EQUAL(String("Recorded meeting"), updated.tag()->comment());
+    CPPUNIT_ASSERT_EQUAL(String("Speech"), updated.tag()->genre());
+    CPPUNIT_ASSERT_EQUAL(2026U, updated.tag()->year());
+    CPPUNIT_ASSERT_EQUAL(0U, updated.tag()->track());
+    CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
   }
 
   void testKeyedMetadataAdd()

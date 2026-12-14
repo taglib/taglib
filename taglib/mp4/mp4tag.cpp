@@ -42,7 +42,18 @@ namespace {
   using KeyedItemNames = Map<unsigned int, String>;
 
   const Map<String, ByteVector> keyedFields {
-    {"\251nam", "title"}, {"\251ART", "artist"}, {"\251alb", "album"}
+    {"\251alb", "album"},
+    {"\251ART", "artist"},
+    {"\251cmt", "comment"},
+    {"\251wrt", "composer"},
+    {"cprt",    "copyright"},
+    {"\251day", "creationdate"},
+    {"desc",    "description"},
+    {"\251enc", "encoder"},
+    {"\251gen", "genre"},
+    {"keyw",    "keywords"},
+    {"\251too", "software"},
+    {"\251nam", "title"}
   };
 
   std::optional<KeyedItemNames> keyedItemNames(TagLib::File *file, MP4::Atom *meta,
@@ -72,7 +83,7 @@ namespace {
       const auto size = header.toUInt();
       if(size < 8 || size > end - pos)
         break;
-      if(header.mid(4, 4) == "mdta" && size - 8 < sizeof("com.apple.quicktime.artist")) {
+      if(header.mid(4, 4) == "mdta" && size - 8 < sizeof("com.apple.quicktime.creationdate")) {
         const auto name = file->readBlock(size - 8);
         for(const auto &[item, field] : keyedFields) {
           if(name == field || name == ByteVector("com.apple.quicktime.") + field) {
@@ -207,15 +218,7 @@ MP4::Tag::save()
 bool
 MP4::Tag::saveKeyed()
 {
-  // Reject unsupported edits before writing any part of the tag.
   const auto &original = *d->originalKeyedItems;
-  const auto otherItems = [](ItemMap items) {
-    for(const auto &[name, field] : keyedFields)
-      items.erase(name);
-    return items;
-  };
-  if(otherItems(original) != otherItems(d->items))
-    return false;
 
   auto path = d->atoms->path("moov", "udta", "meta", "ilst");
   if(path.size() != 4)
@@ -255,6 +258,9 @@ MP4::Tag::saveKeyed()
     changes[name] = rendered.mid(8);
   }
 
+  if(changes.isEmpty())
+    return true;
+
   ByteVector ilst;
   auto missing = changes;
   for(const auto *child : path.back()->children()) {
@@ -283,7 +289,7 @@ MP4::Tag::saveKeyed()
   if(!extraKeys.isEmpty()) {
     const auto keys = d->atoms->path("moov", "udta", "meta", "keys");
     const auto length = keys.back()->length();
-    if(length > std::numeric_limits<unsigned int>::max() - extraKeys.size())
+    if(length < 16 || length > std::numeric_limits<unsigned int>::max() - extraKeys.size())
       return false;
     d->file->seek(keys.back()->offset() + 8);
     const auto payload = d->file->readBlock(length - 8);
