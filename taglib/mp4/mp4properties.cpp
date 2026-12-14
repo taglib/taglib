@@ -199,7 +199,14 @@ MP4::Properties::read(File *file, const Atoms *atoms)
     if(const MP4::Atom *mvhd = moov->find("mvhd")) {
       file->seek(mvhd->offset());
       data = file->readBlock(mvhd->length());
-      if(data.size() >= 24 + 4) {
+      if(data.at(8) == 1) {
+        // Version 1 has 64 bit creation and modification times and duration
+        if(data.size() >= 32 + 8) {
+          unit   = data.toUInt(28U);
+          length = data.toLongLong(32U);
+        }
+      }
+      else if(data.size() >= 24 + 4) {
         unit   = data.toUInt(20U);
         length = data.toUInt(24U);
       }
