@@ -474,6 +474,9 @@ public:
       MP4::File f(filename.c_str());
       CPPUNIT_ASSERT(f.tag()->contains("----:com.apple.iTunes:iTunNORM"));
       f.tag()->setItem("----:org.kde.TagLib:Foo", StringList("Bar"));
+      PropertyMap properties = f.properties();
+      properties["COMMENT:SAMPLE"] = StringList("Baz");
+      CPPUNIT_ASSERT(f.setProperties(properties).isEmpty());
       f.save();
     }
     {
@@ -481,6 +484,7 @@ public:
       CPPUNIT_ASSERT(f.tag()->contains("----:org.kde.TagLib:Foo"));
       CPPUNIT_ASSERT_EQUAL(String("Bar"),
                            f.tag()->item("----:org.kde.TagLib:Foo").toStringList().front());
+      CPPUNIT_ASSERT_EQUAL(StringList("Baz"), f.properties()["COMMENT:SAMPLE"]);
       f.save();
     }
   }

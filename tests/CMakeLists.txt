@@ -173,7 +173,20 @@ ENDIF()
 
 INCLUDE_DIRECTORIES(${CPPUNIT_INCLUDE_DIR})
 
+# Build the property mapping table into the tests, which check it against the
+# code, as a byte array, since a string literal this long is too long for MSVC.
+SET(propertymapping_dox ${CMAKE_CURRENT_SOURCE_DIR}/../taglib/toolkit/propertymapping.dox)
+SET_PROPERTY(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${propertymapping_dox})
+FILE(READ ${propertymapping_dox} propertymapping_bytes HEX)
+STRING(REGEX REPLACE "(..)" "0x\\1," propertymapping_bytes "${propertymapping_bytes}")
+STRING(REPLACE "0x0a," "0x0a,\n" propertymapping_bytes "${propertymapping_bytes}")
+FILE(WRITE ${CMAKE_CURRENT_BINARY_DIR}/propertymapping.h.tmp
+  "const unsigned char propertyMappingDox[] = {\n${propertymapping_bytes}0};\n")
+CONFIGURE_FILE(${CMAKE_CURRENT_BINARY_DIR}/propertymapping.h.tmp
+  ${CMAKE_CURRENT_BINARY_DIR}/propertymapping.h COPYONLY)
+
 ADD_EXECUTABLE(test_runner ${test_runner_SRCS})
+TARGET_INCLUDE_DIRECTORIES(test_runner PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 TARGET_LINK_LIBRARIES(test_runner tag ${CPPUNIT_LIBRARIES})
 IF(BUILD_BINDINGS)
   TARGET_LINK_LIBRARIES(test_runner tag_c)

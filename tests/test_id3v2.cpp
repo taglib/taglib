@@ -130,6 +130,7 @@ class TestID3v2 : public CppUnit::TestFixture
   CPPUNIT_TEST(testW000);
   CPPUNIT_TEST(testPropertyInterface);
   CPPUNIT_TEST(testPropertyInterface2);
+  CPPUNIT_TEST(testPropertyInterfaceDescriptions);
   CPPUNIT_TEST(testPropertiesMovement);
   CPPUNIT_TEST(testPropertyGrouping);
   CPPUNIT_TEST(testSetPropertiesKeepsSpreadFrames);
@@ -1195,6 +1196,24 @@ public:
 
     CPPUNIT_ASSERT_EQUAL(1u, dict.unsupportedData().size());
     CPPUNIT_ASSERT_EQUAL(String("UFID/supermihi@web.de"), dict.unsupportedData().front());
+  }
+
+  void testPropertyInterfaceDescriptions()
+  {
+    ID3v2::Tag tag;
+    PropertyMap properties;
+    properties["COMMENT"] = StringList("a comment");
+    properties["LYRICS"] = StringList("la la la");
+    properties["URL"] = StringList("http://example.com");
+    properties["URL:HOMEPAGE"] = StringList("http://example.org");
+    CPPUNIT_ASSERT(tag.setProperties(properties).isEmpty());
+
+    // A description is only written when the key has one.
+    CPPUNIT_ASSERT(ID3v2::CommentsFrame::findByDescription(&tag, ""));
+    CPPUNIT_ASSERT(ID3v2::UnsynchronizedLyricsFrame::findByDescription(&tag, ""));
+    CPPUNIT_ASSERT(ID3v2::UserUrlLinkFrame::find(&tag, ""));
+    CPPUNIT_ASSERT(ID3v2::UserUrlLinkFrame::find(&tag, "HOMEPAGE"));
+    CPPUNIT_ASSERT(properties == tag.properties());
   }
 
   void testPropertyInterface2()

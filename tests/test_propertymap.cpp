@@ -23,11 +23,20 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <iterator>
+#include <sstream>
+#include <string>
+#include <vector>
+
 #include "taglib_config.h"
 #include "tpropertymap.h"
 #include "tag.h"
 #include "id3v1tag.h"
 #include "id3v2tag.h"
+#include "commentsframe.h"
+#include "textidentificationframe.h"
+#include "unsynchronizedlyricsframe.h"
+#include "urllinkframe.h"
 #ifdef TAGLIB_WITH_APE
 #include "apetag.h"
 #endif
@@ -43,10 +52,222 @@
 #ifdef TAGLIB_WITH_VORBIS
 #include "xiphcomment.h"
 #endif
+#ifdef TAGLIB_WITH_MATROSKA
+#include "matroskatag.h"
+#include "matroskasimpletag.h"
+#endif
 #include <cppunit/extensions/HelperMacros.h>
 #include "utils.h"
+#include "propertymapping.h"
 
 using namespace TagLib;
+
+namespace
+{
+  // The table in taglib/toolkit/propertymapping.dox.
+  struct MappingTable
+  {
+    StringList header;            // "Key", then the format names
+    std::vector<StringList> rows; // a key, then its name in each format
+
+    unsigned int column(const String &format) const
+    {
+      const auto it = header.find(format);
+      CPPUNIT_ASSERT_MESSAGE("No column " + format.to8Bit(true), it != header.end());
+      return static_cast<unsigned int>(std::distance(header.begin(), it));
+    }
+  };
+
+  void replaceAll(std::string &s, const std::string &from, const std::string &to)
+  {
+    for(size_t pos = 0; (pos = s.find(from, pos)) != std::string::npos; pos += to.size())
+      s.replace(pos, from.size(), to);
+  }
+
+  MappingTable readMappingTable()
+  {
+    MappingTable table;
+    std::istringstream file(reinterpret_cast<const char *>(propertyMappingDox));
+    for(std::string line; std::getline(file, line);) {
+      // Skip the text around the table and the line below its header.
+      const size_t start = line.find_first_not_of(" \t");
+      if(start == std::string::npos || line[start] != '|' ||
+         line.find_first_not_of("|-: \t\r") == std::string::npos)
+        continue;
+
+      // Undo the Doxygen escapes and replace placeholders such as
+      // \<description> with a sample text.
+      for(size_t pos; (pos = line.find("\\<")) != std::string::npos;)
+        line.replace(pos, line.find('>', pos) + 1 - pos, "SAMPLE");
+      replaceAll(line, "\\----", "----");
+      replaceAll(line, "&copy;", "\xC2\xA9");
+      replaceAll(line, "%", "");
+
+      // The bars at both ends leave an empty part before and after the cells.
+      const StringList parts = String(line, String::UTF8).split("|");
+      StringList cells;
+      for(auto it = std::next(parts.begin()); it != std::prev(parts.end()); ++it)
+        cells.append(it->stripWhiteSpace());
+
+      if(table.header.isEmpty())
+        table.header = cells;
+      else {
+        CPPUNIT_ASSERT_EQUAL_MESSAGE("Cells in row " + line,
+                                     table.header.size(), cells.size());
+        table.rows.push_back(cells);
+      }
+    }
+    return table;
+  }
+
+  StringList sampleValue(const String &key)
+  {
+    // ID3v2 reads a number as an ID3v1 genre.
+    if(key == "GENRE")
+      return StringList("Jazz");
+    // ASF stores these as GUIDs.
+    if(StringList{"COLLECTIONGROUPID", "COLLECTIONID", "CONTENTID",
+                  "MEDIACLASSPRIMARYID", "MEDIACLASSSECONDARYID"}.contains(key))
+      return StringList("01234567-89AB-CDEF-0123-456789ABCDEF");
+    // A number is also valid for the integer and boolean MP4 atoms.
+    return StringList("1");
+  }
+
+  // The names a tag stores its items under, in the notation of the table.
+
+  StringList nativeNames(const ID3v2::Tag &tag)
+  {
+    StringList names;
+    for(const auto &frame : tag.frameList()) {
+      String description;
+      if(auto f = dynamic_cast<const ID3v2::UserTextIdentificationFrame *>(frame))
+        description = f->description();
+      else if(auto f = dynamic_cast<const ID3v2::CommentsFrame *>(frame))
+        description = f->description();
+      else if(auto f = dynamic_cast<const ID3v2::UnsynchronizedLyricsFrame *>(frame))
+        description = f->description();
+      else if(auto f = dynamic_cast<const ID3v2::UserUrlLinkFrame *>(frame))
+        description = f->description();
+      const String id(frame->frameID());
+      names.append(description.isEmpty() ? id : id + ":" + description);
+    }
+    return names;
+  }
+
+#ifdef TAGLIB_WITH_RIFF
+  StringList nativeNames(const RIFF::Info::Tag &tag)
+  {
+    StringList names;
+    for(const auto &[id, _] : tag.fieldListMap())
+      names.append(String(id));
+    return names;
+  }
+#endif
+
+#ifdef TAGLIB_WITH_MP4
+  StringList nativeNames(const MP4::Tag &tag)
+  {
+    StringList names;
+    for(const auto &[name, _] : tag.itemMap())
+      names.append(name);
+    return names;
+  }
+#endif
+
+#ifdef TAGLIB_WITH_APE
+  StringList nativeNames(const APE::Tag &tag)
+  {
+    StringList names;
+    for(const auto &[_, item] : tag.itemListMap())
+      names.append(item.key());
+    return names;
+  }
+#endif
+
+#ifdef TAGLIB_WITH_ASF
+  StringList nativeNames(const ASF::Tag &tag)
+  {
+    StringList names;
+    if(!tag.title().isEmpty())
+      names.append("Title");
+    if(!tag.artist().isEmpty())
+      names.append("Author");
+    if(!tag.copyright().isEmpty())
+      names.append("Copyright");
+    if(!tag.comment().isEmpty())
+      names.append("Description");
+    for(const auto &[name, _] : tag.attributeListMap())
+      names.append(name);
+    return names;
+  }
+#endif
+
+#ifdef TAGLIB_WITH_VORBIS
+  StringList nativeNames(const Ogg::XiphComment &tag)
+  {
+    StringList names;
+    for(const auto &[name, _] : tag.fieldListMap())
+      names.append(name);
+    return names;
+  }
+#endif
+
+#ifdef TAGLIB_WITH_MATROSKA
+  StringList nativeNames(const Matroska::Tag &tag)
+  {
+    StringList names;
+    for(const auto &simpleTag : tag.simpleTagsList())
+      names.append(simpleTag.name() + "/" + String::number(simpleTag.targetTypeValue()));
+    return names;
+  }
+#endif
+
+  // Sets each key of the table on an empty tag of type T. Returns a line for
+  // each key that is not stored under the name expectedName() gives, or not
+  // read back unchanged, and for each cell that only repeats the name an empty
+  // cell gives. expectedName() is called with the key and its cell in the
+  // format's column, and returns an empty string for an unsupported key.
+  template <typename T>
+  String checkMappings(const MappingTable &table, const String &format,
+                       String (*expectedName)(const String &key, const String &cell))
+  {
+    const String unsupported("(unsupported)");
+    const unsigned int column = table.column(format);
+    String mismatches;
+    for(const auto &row : table.rows) {
+      const String &key = row.front();
+      PropertyMap props;
+      props.insert(key, sampleValue(key));
+
+      T tag;
+      const bool rejected = tag.setProperties(props).contains(key);
+      StringList stored = nativeNames(tag);
+      if(rejected)
+        stored.append(unsupported);
+
+      const String expected = expectedName(key, row[column]);
+      const String documented = expected.isEmpty() ? unsupported : expected;
+
+      // An ID3v2 PCST frame is a flag without a value.
+      if(format == "ID3v2" && key == "PODCAST")
+        props[key] = StringList();
+
+      if(stored.toString(", ") != documented)
+        mismatches += format + " " + key + ": stored as " + stored.toString(", ") +
+                      ", documented as " + documented + "\n";
+      else if(!expected.isEmpty() && tag.properties() != props)
+        mismatches += format + " " + key + ": reads back as " +
+                      tag.properties().toString().stripWhiteSpace() + "\n";
+
+      // The Key column is the name itself, the others list only exceptions.
+      if(column > 0 && !row[column].isEmpty() &&
+         expected == expectedName(key, String()))
+        mismatches += format + " " + key + ": " + row[column] +
+                      " is the default name, leave the cell empty\n";
+    }
+    return mismatches;
+  }
+}  // namespace
 
 class TestPropertyMap : public CppUnit::TestFixture
 {
@@ -70,6 +291,7 @@ class TestPropertyMap : public CppUnit::TestFixture
 #ifdef TAGLIB_WITH_VORBIS
   CPPUNIT_TEST(testGetSetXiphComment);
 #endif
+  CPPUNIT_TEST(testDocumentedMappings);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -227,6 +449,53 @@ public:
     CPPUNIT_ASSERT(props.find("TITLE") != props.end());
     CPPUNIT_ASSERT_EQUAL(1U, props.size());
     CPPUNIT_ASSERT(!props.isEmpty());
+  }
+
+  void testDocumentedMappings()
+  {
+    // Each format's rule for keys without a name in its column follows the
+    // notes above the table.
+    const MappingTable table = readMappingTable();
+    CPPUNIT_ASSERT(!table.rows.empty());
+
+    String mismatches;
+#ifdef TAGLIB_WITH_VORBIS
+    // Vorbis Comments use the names in the Key column.
+    mismatches += checkMappings<Ogg::XiphComment>(table, "Key",
+      [](const String &key, const String &) { return key; });
+#endif
+    mismatches += checkMappings<ID3v2::Tag>(table, "ID3v2",
+      [](const String &key, const String &cell) {
+        return cell.isEmpty() ? "TXXX:" + key : cell;
+      });
+#ifdef TAGLIB_WITH_RIFF
+    mismatches += checkMappings<RIFF::Info::Tag>(table, "RIFF",
+      [](const String &, const String &cell) { return cell; });
+#endif
+#ifdef TAGLIB_WITH_MP4
+    mismatches += checkMappings<MP4::Tag>(table, "MP4",
+      [](const String &key, const String &cell) {
+        return cell.isEmpty() ? "----:com.apple.iTunes:" + key : cell;
+      });
+#endif
+#ifdef TAGLIB_WITH_APE
+    mismatches += checkMappings<APE::Tag>(table, "APE",
+      [](const String &key, const String &cell) {
+        return cell.isEmpty() ? key : cell;
+      });
+#endif
+#ifdef TAGLIB_WITH_ASF
+    mismatches += checkMappings<ASF::Tag>(table, "ASF",
+      [](const String &, const String &cell) { return cell; });
+#endif
+#ifdef TAGLIB_WITH_MATROSKA
+    mismatches += checkMappings<Matroska::Tag>(table, "Matroska",
+      [](const String &key, const String &cell) {
+        const String name = cell.isEmpty() ? key : cell;
+        return name.find("/") == -1 ? name + "/30" : name;
+      });
+#endif
+    CPPUNIT_ASSERT_EQUAL(String(), mismatches);
   }
 
 };

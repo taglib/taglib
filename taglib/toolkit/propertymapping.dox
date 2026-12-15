@@ -2,7 +2,8 @@
 \page p_propertymapping Mapping of Properties to Various Formats
 
 - %ID3v2 tags use a TXXX frame with the key as description unless a frame is
-  listed in their column.
+  listed in their column. COMM, USLT, UFID and the URL link frames (not WFED)
+  hold a single value, so several values use TXXX as well.
 - Vorbis Comments are not included in the table because they use the names from
   the *Key* column.
 - %MP4 tags use \----:com.apple.iTunes: followed by the key unless another name
@@ -113,7 +114,7 @@
 | RADIOSTATION               | TRSN                                   |       |                                                          |                         |                                   |                               |
 | RADIOSTATIONOWNER          | TRSO                                   |       |                                                          |                         |                                   |                               |
 | RADIOSTATIONWEBPAGE        | WORS                                   |       |                                                          |                         |                                   |                               |
-| RATING                     |                                        |       | rate                                                     |                         |                                   |                               |
+| RATING                     |                                        |       | rate                                                     |                         | WM/SharedUserRating               |                               |
 | RELEASECOUNTRY             | TXXX:MUSICBRAINZ ALBUM RELEASE COUNTRY | ICNT  | \----:com.apple.iTunes:MusicBrainz Album Release Country |                         | MusicBrainz/Album Release Country |                               |
 | RELEASEDATE                | TDRL                                   |       |                                                          |                         |                                   | DATE_RELEASED/50              |
 | RELEASESTATUS              | TXXX:MUSICBRAINZ ALBUM STATUS          |       | \----:com.apple.iTunes:MusicBrainz Album Status          | MUSICBRAINZ_ALBUMSTATUS | MusicBrainz/Album Status          |                               |
