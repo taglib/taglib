@@ -252,6 +252,12 @@ MP4::Atoms::Atoms(File *file) :
   d(std::make_unique<AtomsPrivate>())
 {
   d->atoms.setAutoDelete(true);
+  read(file);
+}
+
+void MP4::Atoms::read(File *file)
+{
+  d->atoms.clear();
   unsigned int atomCount = 0;
 
   file->seek(0, File::End);
