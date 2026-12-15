@@ -185,6 +185,7 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testLazyReadingAndWritingChapters);
   CPPUNIT_TEST(testReadingChaptersAfterSave);
   CPPUNIT_TEST(testFragmentedDuration);
+  CPPUNIT_TEST(testDurationMvhdVersion1);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -212,6 +213,53 @@ public:
     CPPUNIT_ASSERT_EQUAL(5000, f.audioProperties()->lengthInMilliseconds());
     CPPUNIT_ASSERT_EQUAL(2, f.audioProperties()->channels());
     CPPUNIT_ASSERT_EQUAL(48000, f.audioProperties()->sampleRate());
+  }
+
+  // A version 1 movie header (mvhd) has 64 bit creation and modification
+  // times and duration, so its timescale and duration are at other offsets
+  // than in version 0.
+  void testDurationMvhdVersion1()
+  {
+    // Replace the 108 byte version 0 mvhd at mvhdOffset with version 1.
+    const auto withMvhdVersion1 = [](const ByteVector &data,
+                                     unsigned int moovOffset,
+                                     unsigned int mvhdOffset) {
+      const ByteVector mvhd = data.mid(mvhdOffset, 108);
+      // 2026-12-14 in seconds since 1904
+      const ByteVector time = ByteVector::fromLongLong(0xE744E200LL);
+      ByteVector result = data.mid(0, moovOffset);
+      result.append(ByteVector::fromUInt(data.toUInt(moovOffset) + 12));
+      result.append(data.mid(moovOffset + 4, mvhdOffset - moovOffset - 4));
+      result.append(ByteVector::fromUInt(120));
+      result.append(ByteVector("mvhd\x01\x00\x00\x00", 8));
+      result.append(time);
+      result.append(time);
+      result.append(mvhd.mid(20, 4));
+      result.append(ByteVector::fromLongLong(mvhd.toUInt(24U)));
+      result.append(mvhd.mid(28));
+      result.append(data.mid(mvhdOffset + 108));
+      return result;
+    };
+
+    // No duration in the media header (mdhd), it is taken from mvhd.
+    ByteVector aacData = PlainFile(TEST_FILE_PATH_C("has-tags.m4a")).readAll();
+    CPPUNIT_ASSERT_EQUAL(ByteVector("mvhd"), aacData.mid(1501, 4));
+    CPPUNIT_ASSERT_EQUAL(ByteVector("mdhd"), aacData.mid(1741, 4));
+    for(int offset = 1761; offset < 1765; ++offset) {
+      aacData[offset] = 0;
+    }
+    ByteVectorStream aacStream(withMvhdVersion1(aacData, 1489, 1497));
+    MP4::File aacFile(&aacStream);
+    CPPUNIT_ASSERT(aacFile.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(3707, aacFile.audioProperties()->lengthInMilliseconds());
+
+    // Fragmented, mvhd has no duration either, it is taken from mvex/mehd.
+    ByteVector fmp4Data = PlainFile(TEST_FILE_PATH_C("fmp4.m4a")).readAll();
+    CPPUNIT_ASSERT_EQUAL(ByteVector("mvhd"), fmp4Data.mid(36, 4));
+    ByteVectorStream fmp4Stream(withMvhdVersion1(fmp4Data, 24, 32));
+    MP4::File fmp4File(&fmp4Stream);
+    CPPUNIT_ASSERT(fmp4File.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(5000, fmp4File.audioProperties()->lengthInMilliseconds());
   }
 
   void testPropertiesAACWithoutBitrate()
