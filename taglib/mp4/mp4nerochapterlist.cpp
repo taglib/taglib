@@ -67,6 +67,14 @@ namespace
     }
   }
 
+  // Size of the header of an atom, which is followed by its content: 16 if
+  // the atom has a 64-bit size, otherwise 8.
+  offset_t atomHeaderSize(TagLib::File *file, const MP4::Atom *atom)
+  {
+    file->seek(atom->offset());
+    return file->readBlock(4).toUInt() == 1 ? 16 : 8;
+  }
+
   // Update stco/co64/tfhd chunk offsets when file content shifts.
   // Mirrors MP4::Tag::updateOffsets().
   void updateChunkOffsets(TagLib::File *file, const MP4::Atoms *atoms,
@@ -276,7 +284,8 @@ bool MP4::NeroChapterList::write(TagLib::File *file)
 
     if(AtomList udtaPath = atoms.path("moov", "udta"); udtaPath.size() == 2) {
       // udta exists -- insert chpl at the beginning of udta's content
-      const offset_t insertOffset = udtaPath.back()->offset() + 8;
+      const offset_t insertOffset = udtaPath.back()->offset() +
+                                    atomHeaderSize(file, udtaPath.back());
       file->insert(chplAtom, insertOffset, 0);
 
       updateParentSizes(file, udtaPath, chplAtom.size());
@@ -292,7 +301,8 @@ bool MP4::NeroChapterList::write(TagLib::File *file)
         return false;
       }
 
-      const offset_t insertOffset = moovPath.back()->offset() + 8;
+      const offset_t insertOffset = moovPath.back()->offset() +
+                                    atomHeaderSize(file, moovPath.back());
       file->insert(udtaAtom, insertOffset, 0);
 
       updateParentSizes(file, moovPath, udtaAtom.size());
