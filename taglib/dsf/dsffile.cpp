@@ -88,12 +88,12 @@ ID3v2::Tag *DSF::File::tag() const
 
 PropertyMap DSF::File::properties() const
 {
-  return d->tag->properties();
+  return d->tag ? d->tag->properties() : PropertyMap();
 }
 
 PropertyMap DSF::File::setProperties(const PropertyMap &properties)
 {
-  return d->tag->setProperties(properties);
+  return d->tag ? d->tag->setProperties(properties) : properties;
 }
 
 DSF::Properties *DSF::File::audioProperties() const
@@ -110,6 +110,11 @@ bool DSF::File::save(ID3v2::Version version)
 {
   if(readOnly()) {
     debug("DSF::File::save() - Cannot save to a read only file.");
+    return false;
+  }
+
+  if(!isValid() || !d->tag) {
+    debug("DSF::File::save() -- Trying to save invalid file.");
     return false;
   }
 
@@ -219,7 +224,22 @@ void DSF::File::read(AudioProperties::ReadStyle propertiesStyle)
 
   d->properties = std::make_unique<Properties>(readBlock(fmtHeaderSize), propertiesStyle);
 
-  // Skip the data chunk
+  // The data chunk follows the format chunk at offset 80. The metadata
+  // offset must not point into the header, format or data chunks, because
+  // save() replaces everything from the metadata offset onwards.
+  seek(80);
+  if(readBlock(4) != "data") {
+    debug("DSF::File::read() -- Missing 'data' chunk.");
+    setValid(false);
+    return;
+  }
+  const unsigned long long dataChunkSize = readBlock(8).toULongLong(false);
+  if(dataChunkSize < 12 || 80 + dataChunkSize > d->fileSize ||
+     (d->metadataOffset != 0 && d->metadataOffset < 80 + dataChunkSize)) {
+    debug("DSF::File::read() -- Invalid data chunk or metadata offset.");
+    setValid(false);
+    return;
+  }
 
   // A metadata offset of 0 indicates the absence of an ID3v2 tag
   if(d->metadataOffset == 0)
