@@ -274,8 +274,17 @@ ByteVector ASF::File::FilePrivate::ContentDescriptionObject::guid() const
   return contentDescriptionGuid;
 }
 
-void ASF::File::FilePrivate::ContentDescriptionObject::parse(ASF::File *file, long long /*size*/)
+void ASF::File::FilePrivate::ContentDescriptionObject::parse(ASF::File *file, long long size)
 {
+  // Bound the five strings to this object's data, as is already done for
+  // the attribute objects. Otherwise a large declared length consumes the
+  // following header objects and audio data as metadata.
+  offset_t end;
+  if(!attributeDataFits(file, size, end) || size < 34) {
+    file->setValid(false);
+    return;
+  }
+
   const int titleLength     = readWORD(file);
   const int artistLength    = readWORD(file);
   const int copyrightLength = readWORD(file);
