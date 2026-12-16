@@ -143,6 +143,8 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testUpdateStco);
   CPPUNIT_TEST(testSaveExisingWhenIlstIsLast);
   CPPUNIT_TEST(test64BitAtom);
+  CPPUNIT_TEST(testSaveNewWith64BitParents);
+  CPPUNIT_TEST(testChapterListWriteWith64BitParents);
   CPPUNIT_TEST(testGnre);
   CPPUNIT_TEST(testCovrRead);
   CPPUNIT_TEST(testCovrWrite);
@@ -584,6 +586,76 @@ public:
       MP4::Atom *moov = atoms.atoms()[0];
       // original size + 'pgap' size + padding
       CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(77 + 25 + 974), moov->length());
+    }
+  }
+
+  // no-tags.m4a with the moov atom (and its empty udta atom, unless it is
+  // removed) rewritten with a 64-bit size. The mdat atoms come before moov,
+  // so no chunk offsets have to be adjusted.
+  static ByteVector noTagsWith64BitMoov(bool removeUdta)
+  {
+    const ByteVector data = PlainFile(TEST_FILE_PATH_C("no-tags.m4a")).readAll();
+    CPPUNIT_ASSERT_EQUAL(2898U, data.size());
+    CPPUNIT_ASSERT_EQUAL(ByteVector("\0\0\x05\x08moov", 8), data.mid(1497, 8));
+    CPPUNIT_ASSERT_EQUAL(ByteVector("\0\0\0\x08udta", 8), data.mid(2777, 8));
+    const ByteVector moovContent = data.mid(1505, 2777 - 1505);
+    const ByteVector udta = removeUdta ? ByteVector()
+      : ByteVector::fromUInt(1) + ByteVector("udta") + ByteVector::fromLongLong(16);
+    return data.mid(0, 1497) + ByteVector::fromUInt(1) + ByteVector("moov") +
+      ByteVector::fromLongLong(16 + moovContent.size() + udta.size()) +
+      moovContent + udta + data.mid(2785);
+  }
+
+  void testSaveNewWith64BitParents()
+  {
+    for(bool removeUdta : {false, true}) {
+      ByteVectorStream stream(noTagsWith64BitMoov(removeUdta));
+      {
+        MP4::File f(&stream);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT(!f.hasMP4Tag());
+        f.tag()->setTitle("Title");
+        CPPUNIT_ASSERT(f.save());
+      }
+      stream.seek(0);
+      {
+        MP4::File f(&stream);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT_EQUAL(String("Title"), f.tag()->title());
+        CPPUNIT_ASSERT_EQUAL(3708, f.audioProperties()->lengthInMilliseconds());
+
+        MP4::Atoms atoms(&f);
+        CPPUNIT_ASSERT(atoms.find("moov", "udta", "meta", "ilst"));
+        CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(1497),
+                             atoms.find("moov")->offset());
+        CPPUNIT_ASSERT_EQUAL(f.length() - 1497 - 113,
+                             atoms.find("moov")->length());
+      }
+    }
+  }
+
+  void testChapterListWriteWith64BitParents()
+  {
+    for(bool removeUdta : {false, true}) {
+      ByteVectorStream stream(noTagsWith64BitMoov(removeUdta));
+      {
+        MP4::File f(&stream);
+        CPPUNIT_ASSERT(f.isValid());
+        f.setNeroChapters(MP4::ChapterList{
+          MP4::Chapter("Introduction", 0),
+          MP4::Chapter("Conclusion", 60000LL)
+        });
+        CPPUNIT_ASSERT(f.save());
+      }
+      stream.seek(0);
+      {
+        MP4::File f(&stream);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT_EQUAL(3708, f.audioProperties()->lengthInMilliseconds());
+        const MP4::ChapterList chapters = f.neroChapters();
+        CPPUNIT_ASSERT_EQUAL(2U, chapters.size());
+        CPPUNIT_ASSERT_EQUAL(String("Conclusion"), chapters[1].title());
+      }
     }
   }
 

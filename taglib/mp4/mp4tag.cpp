@@ -98,6 +98,14 @@ namespace {
       *entryCount = count;
     return names;
   }
+
+  // Size of the header of an atom, which is followed by its content: 16 if
+  // the atom has a 64-bit size, otherwise 8.
+  offset_t atomHeaderSize(TagLib::File *file, const MP4::Atom *atom)
+  {
+    file->seek(atom->offset());
+    return file->readBlock(4).toUInt() == 1 ? 16 : 8;
+  }
 }  // namespace
 
 class MP4::Tag::TagPrivate
@@ -441,7 +449,8 @@ MP4::Tag::saveNew(ByteVector data)
     data = renderAtom("udta", data);
   }
 
-  offset_t offset = path.back()->offset() + 8;
+  offset_t offset = path.back()->offset() +
+                   atomHeaderSize(d->file, path.back());
   d->file->insert(data, offset, 0);
 
   updateParents(path, data.size());
