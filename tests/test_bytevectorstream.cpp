@@ -23,6 +23,8 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <limits>
+
 #include "tbytevectorstream.h"
 #include <cppunit/extensions/HelperMacros.h>
 
@@ -132,12 +134,21 @@ public:
     ByteVector v("abcd");
     ByteVectorStream stream(v);
 
-    // Positions beyond the 32-bit size of a ByteVector must not wrap around.
-    stream.seek(0x100000001LL);
-    CPPUNIT_ASSERT_EQUAL(ByteVector(), stream.readBlock(2));
-    stream.seek(0x100000001LL);
-    stream.writeBlock(ByteVector("xx"));
-    CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+    if constexpr (sizeof(offset_t) > 4) {
+      // Positions beyond the 32-bit size of a ByteVector must not wrap around.
+      stream.seek(0x100000001LL);
+      CPPUNIT_ASSERT_EQUAL(ByteVector(), stream.readBlock(2));
+      stream.seek(0x100000001LL);
+      stream.writeBlock(ByteVector("xx"));
+      CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+
+      stream.truncate(0x100000002LL);
+      CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+
+      stream.seek(std::numeric_limits<offset_t>::max());
+      stream.writeBlock(ByteVector("xx"));
+      CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+    }
 
     // Neither must positions before the start of the data.
     stream.seek(-2, IOStream::End);
@@ -145,9 +156,6 @@ public:
     CPPUNIT_ASSERT_EQUAL(ByteVector(), stream.readBlock(2));
     stream.seek(-2);
     stream.writeBlock(ByteVector("xx"));
-    CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
-
-    stream.truncate(0x100000002LL);
     CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
 
     stream.removeBlock(-2, 3);
