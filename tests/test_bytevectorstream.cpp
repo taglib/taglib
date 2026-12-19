@@ -23,6 +23,8 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <limits>
+
 #include "tbytevectorstream.h"
 #include <cppunit/extensions/HelperMacros.h>
 
@@ -39,6 +41,7 @@ class TestByteVectorStream : public CppUnit::TestFixture
   CPPUNIT_TEST(testRemoveBlock);
   CPPUNIT_TEST(testInsert);
   CPPUNIT_TEST(testSeekEnd);
+  CPPUNIT_TEST(testOutOfBoundsPosition);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -124,6 +127,43 @@ public:
 
     stream.seek(-25, IOStream::End);
     CPPUNIT_ASSERT_EQUAL(ByteVector("b"), stream.readBlock(1));
+  }
+
+  void testOutOfBoundsPosition()
+  {
+    ByteVector v("abcd");
+    ByteVectorStream stream(v);
+
+    if constexpr (sizeof(offset_t) > 4) {
+      // Positions beyond the 32-bit size of a ByteVector must not wrap around.
+      stream.seek(0x100000001LL);
+      CPPUNIT_ASSERT_EQUAL(ByteVector(), stream.readBlock(2));
+      stream.seek(0x100000001LL);
+      stream.writeBlock(ByteVector("xx"));
+      CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+
+      stream.truncate(0x100000002LL);
+      CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+
+      stream.seek(std::numeric_limits<offset_t>::max());
+      stream.writeBlock(ByteVector("xx"));
+      CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+    }
+
+    // Neither must positions before the start of the data.
+    stream.seek(-2, IOStream::End);
+    stream.seek(-4, IOStream::Current);
+    CPPUNIT_ASSERT_EQUAL(ByteVector(), stream.readBlock(2));
+    stream.seek(-2);
+    stream.writeBlock(ByteVector("xx"));
+    CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+
+    stream.removeBlock(-2, 3);
+    CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+    stream.removeBlock(5, 1);
+    CPPUNIT_ASSERT_EQUAL(ByteVector("abcd"), *stream.data());
+    stream.removeBlock(1, static_cast<size_t>(-2));
+    CPPUNIT_ASSERT_EQUAL(ByteVector("a"), *stream.data());
   }
 
 };

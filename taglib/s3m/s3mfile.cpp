@@ -92,6 +92,11 @@ bool S3M::File::save()
     debug("S3M::File::save() - Cannot save to a read only file.");
     return false;
   }
+  if(!isValid()) {
+    debug("S3M::File::save() -- Trying to save invalid file.");
+    return false;
+  }
+
   // note: if title starts with "Extended Module: "
   // the file would look like an .xm file
   seek(0);
@@ -130,7 +135,10 @@ bool S3M::File::save()
     unsigned short instrumentOffset = 0;
     if(!readU16L(instrumentOffset))
       return false;
-    seek((static_cast<long>(instrumentOffset) << 4) + 48);
+    const offset_t nameOffset = (static_cast<offset_t>(instrumentOffset) << 4) + 48;
+    if(nameOffset + 28 > File::length())
+      return false;
+    seek(nameOffset);
 
     if(i < lines.size())
       writeString(lines[i], 27);

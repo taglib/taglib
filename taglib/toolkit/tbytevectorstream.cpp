@@ -26,6 +26,8 @@
 #include "tbytevectorstream.h"
 
 #include <cstring>
+#include <algorithm>
+#include <limits>
 
 #include "tdebug.h"
 #include "tstring.h"
@@ -62,19 +64,28 @@ FileName ByteVectorStream::name() const
 
 ByteVector ByteVectorStream::readBlock(size_t length)
 {
-  if(length == 0)
+  if(length == 0 || d->position < 0 || d->position >= this->length())
     return ByteVector();
 
+  const auto available = static_cast<size_t>(this->length() - d->position);
   ByteVector v = d->data.mid(static_cast<unsigned int>(d->position),
-                             static_cast<unsigned int>(length));
+                             static_cast<unsigned int>(std::min(length, available)));
   d->position += v.size();
   return v;
 }
 
 void ByteVectorStream::writeBlock(const ByteVector &data)
 {
-  unsigned int size = data.size();
-  if(static_cast<offset_t>(d->position + size) > length()) {
+  const unsigned int size = data.size();
+  // ByteVector sizes are unsigned int, so a position beyond that range
+  // cannot be represented. Refuse the write instead of truncating the
+  // offset and copying outside the buffer.
+  if(d->position < 0 ||
+     static_cast<long long>(d->position) > static_cast<long long>(std::numeric_limits<unsigned int>::max() - size)) {
+    debug("ByteVectorStream::writeBlock() -- position is out of bounds");
+    return;
+  }
+  if(d->position + size > length()) {
     truncate(d->position + size);
   }
   memcpy(d->data.data() + d->position, data.data(), size);
@@ -107,7 +118,13 @@ void ByteVectorStream::insert(const ByteVector &data, offset_t start, size_t rep
 
 void ByteVectorStream::removeBlock(offset_t start, size_t length)
 {
-  offset_t readPosition = start + length;
+  if(start < 0 || start > ByteVectorStream::length()) {
+    debug("ByteVectorStream::removeBlock() -- range is out of bounds");
+    return;
+  }
+  length = std::min(length,
+                    static_cast<size_t>(ByteVectorStream::length() - start));
+  offset_t readPosition = start + static_cast<offset_t>(length);
   offset_t writePosition = start;
   if(readPosition < ByteVectorStream::length()) {
     offset_t bytesToMove = ByteVectorStream::length() - readPosition;
@@ -159,6 +176,12 @@ offset_t ByteVectorStream::length()
 
 void ByteVectorStream::truncate(offset_t length)
 {
+  if(length < 0 ||
+     static_cast<long long>(length) > static_cast<long long>(std::numeric_limits<unsigned int>::max())) {
+    debug("ByteVectorStream::truncate() -- length is out of bounds");
+    return;
+  }
+
   d->data.resize(static_cast<unsigned int>(length));
 }
 

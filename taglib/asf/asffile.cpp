@@ -274,18 +274,35 @@ ByteVector ASF::File::FilePrivate::ContentDescriptionObject::guid() const
   return contentDescriptionGuid;
 }
 
-void ASF::File::FilePrivate::ContentDescriptionObject::parse(ASF::File *file, long long /*size*/)
+void ASF::File::FilePrivate::ContentDescriptionObject::parse(ASF::File *file, long long size)
 {
+  // Bound the five strings to this object's data, as is already done for
+  // the attribute objects. Otherwise a large declared length consumes the
+  // following header objects and audio data as metadata.
+  offset_t end;
+  if(!attributeDataFits(file, size, end) || size < 34) {
+    file->setValid(false);
+    return;
+  }
+
   const int titleLength     = readWORD(file);
   const int artistLength    = readWORD(file);
   const int copyrightLength = readWORD(file);
   const int commentLength   = readWORD(file);
   const int ratingLength    = readWORD(file);
+  const long long stringsLength = static_cast<long long>(titleLength) +
+    artistLength + copyrightLength + commentLength + ratingLength;
+  if(stringsLength > size - 34) {
+    file->setValid(false);
+    return;
+  }
+
   file->d->tag->setTitle(readString(file,titleLength));
   file->d->tag->setArtist(readString(file,artistLength));
   file->d->tag->setCopyright(readString(file,copyrightLength));
   file->d->tag->setComment(readString(file,commentLength));
   file->d->tag->setRating(readString(file,ratingLength));
+  file->seek(end);
 }
 
 ByteVector ASF::File::FilePrivate::ContentDescriptionObject::render(ASF::File *file)
@@ -599,17 +616,18 @@ ASF::Tag *ASF::File::tag() const
 
 PropertyMap ASF::File::properties() const
 {
-  return d->tag->properties();
+  return d->tag ? d->tag->properties() : PropertyMap();
 }
 
 void ASF::File::removeUnsupportedProperties(const StringList &properties)
 {
-  d->tag->removeUnsupportedProperties(properties);
+  if(d->tag)
+    d->tag->removeUnsupportedProperties(properties);
 }
 
 PropertyMap ASF::File::setProperties(const PropertyMap &properties)
 {
-  return d->tag->setProperties(properties);
+  return d->tag ? d->tag->setProperties(properties) : properties;
 }
 
 ASF::Properties *ASF::File::audioProperties() const

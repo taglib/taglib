@@ -400,6 +400,11 @@ bool XM::File::save()
     return false;
   }
 
+  if(!isValid()) {
+    debug("XM::File::save() -- Trying to save invalid file.");
+    return false;
+  }
+
   seek(17);
   writeString(d->tag.title(), 20);
 
@@ -417,7 +422,9 @@ bool XM::File::save()
   if(!readU16L(patternCount) || !readU16L(instrumentCount))
     return false;
 
-  offset_t pos = 60 + headerSize;
+  offset_t pos = 60 + static_cast<offset_t>(headerSize);
+  if(pos > length())
+    return false;
 
   // need to read patterns again in order to seek to the instruments:
   for(unsigned short i = 0; i < patternCount; ++ i) {
@@ -431,7 +438,9 @@ bool XM::File::save()
     if (!readU16L(dataSize))
       return false;
 
-    pos += patternHeaderLength + dataSize;
+    pos += static_cast<offset_t>(patternHeaderLength) + dataSize;
+    if(pos > length())
+      return false;
   }
 
   const StringList lines = d->tag.comment().split("\n");
@@ -442,8 +451,10 @@ bool XM::File::save()
     if(!readU32L(instrumentHeaderSize) || instrumentHeaderSize < 4)
       return false;
 
-    seek(pos + 4);
     const auto len = std::min(22UL, instrumentHeaderSize - 4);
+    if(pos + 4 + static_cast<offset_t>(len) > length())
+      return false;
+    seek(pos + 4);
     if(i >= lines.size())
       writeString(String(), len);
     else
@@ -464,7 +475,9 @@ bool XM::File::save()
         return false;
     }
 
-    pos += instrumentHeaderSize;
+    pos += static_cast<offset_t>(instrumentHeaderSize);
+    if(pos > length())
+      return false;
 
     for(unsigned short j = 0; j < sampleCount; ++ j) {
       if(sampleHeaderSize > 4U) {
@@ -476,18 +489,24 @@ bool XM::File::save()
         sampleDataSize += sampleLength;
 
         if(sampleHeaderSize > 18U) {
-          seek(pos + 18);
           const auto sz = std::min(sampleHeaderSize - 18, 22UL);
+          if(pos + 18 + static_cast<offset_t>(sz) > length())
+            return false;
+          seek(pos + 18);
           if(sampleNameIndex >= lines.size())
             writeString(String(), sz);
           else
             writeString(lines[sampleNameIndex ++], sz);
         }
       }
-      pos += sampleHeaderSize;
+      pos += static_cast<offset_t>(sampleHeaderSize);
+      if(pos > length())
+        return false;
     }
 
-    pos += sampleDataSize;
+    pos += static_cast<offset_t>(sampleDataSize);
+    if(pos > length())
+      return false;
   }
 
   return true;

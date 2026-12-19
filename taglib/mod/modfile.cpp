@@ -93,6 +93,11 @@ bool Mod::File::save()
     debug("Mod::File::save() - Cannot save to a read only file.");
     return false;
   }
+  if(!isValid()) {
+    debug("Mod::File::save() -- Trying to save invalid file.");
+    return false;
+  }
+
   seek(0);
   writeString(d->tag.title(), 20);
   StringList lines = d->tag.comment().split("\n");
