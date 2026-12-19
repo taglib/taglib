@@ -77,16 +77,17 @@ ByteVector ByteVectorStream::readBlock(size_t length)
 void ByteVectorStream::writeBlock(const ByteVector &data)
 {
   const unsigned int size = data.size();
+  const long long end = static_cast<long long>(d->position) + size;
   // ByteVector sizes are unsigned int, so a position beyond that range
   // cannot be represented. Refuse the write instead of truncating the
   // offset and copying outside the buffer.
   if(d->position < 0 ||
-     d->position > static_cast<offset_t>(std::numeric_limits<unsigned int>::max() - size)) {
+     end > static_cast<long long>(std::numeric_limits<unsigned int>::max()) || end > static_cast<long long>(std::numeric_limits<offset_t>::max())) {
     debug("ByteVectorStream::writeBlock() -- position is out of bounds");
     return;
   }
-  if(d->position + size > length()) {
-    truncate(d->position + size);
+  if(end > length()) {
+    truncate(static_cast<offset_t>(end));
   }
   memcpy(d->data.data() + d->position, data.data(), size);
   d->position += size;
@@ -177,7 +178,7 @@ offset_t ByteVectorStream::length()
 void ByteVectorStream::truncate(offset_t length)
 {
   if(length < 0 ||
-     length > static_cast<offset_t>(std::numeric_limits<unsigned int>::max())) {
+     static_cast<long long>(length) > static_cast<long long>(std::numeric_limits<unsigned int>::max())) {
     debug("ByteVectorStream::truncate() -- length is out of bounds");
     return;
   }
