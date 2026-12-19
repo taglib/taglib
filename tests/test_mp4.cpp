@@ -138,6 +138,7 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testPropertiesM4V);
   CPPUNIT_TEST(testFreeForm);
   CPPUNIT_TEST(testCheckValid);
+  CPPUNIT_TEST(testChildAtomExceedingParent);
   CPPUNIT_TEST(testHasTag);
   CPPUNIT_TEST(testIsEmpty);
   CPPUNIT_TEST(testUpdateStco);
@@ -433,6 +434,42 @@ public:
     CPPUNIT_ASSERT(!f.isValid());
   }
 
+  void testChildAtomExceedingParent()
+  {
+    const auto atom = [](const ByteVector &name, const ByteVector &payload) {
+      return ByteVector::fromUInt(8 + payload.size()) + name + payload;
+    };
+    const ByteVector data = atom("data",
+      ByteVector::fromUInt(1) + ByteVector::fromUInt(0) + ByteVector("OldTitle"));
+    const ByteVector ilst = atom("ilst", atom(ByteVector("\xa9nam", 4), data));
+    const ByteVector hdlr = atom("hdlr",
+      ByteVector(8, '\0') + ByteVector("mdir") + ByteVector(12, '\0'));
+    const ByteVector mdat = atom("mdat", ByteVector("AUDIOSENTINEL"));
+    const auto build = [&atom, &hdlr, &mdat](const ByteVector &ilstAtom) {
+      const ByteVector meta = atom("meta", ByteVector(4, '\0') + hdlr + ilstAtom);
+      return atom("ftyp", ByteVector("M4A \x00\x00\x00\x00M4A mp42", 16)) +
+             atom("moov", atom("udta", meta)) + mdat;
+    };
+
+    {
+      ByteVectorStream stream(build(ilst));
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT_EQUAL(String("OldTitle"), f.tag()->title());
+    }
+
+    // An ilst atom whose declared size extends past its parent atoms and
+    // over the following mdat must be rejected.  Otherwise saving the tag
+    // would replace the mdat atom and destroy the audio data.
+    const ByteVector oversizedIlst =
+      ByteVector::fromUInt(ilst.size() + mdat.size()) + ilst.mid(4);
+    {
+      ByteVectorStream stream(build(oversizedIlst));
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT(!f.isValid());
+    }
+  }
+
   void testHasTag()
   {
     {
@@ -572,7 +609,7 @@ public:
 
       MP4::Atoms atoms(&f);
       MP4::Atom *moov = atoms.atoms()[0];
-      CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(77), moov->length());
+      CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(85), moov->length());
 
       f.tag()->setItem("pgap", true);
       f.save();
@@ -585,7 +622,7 @@ public:
       MP4::Atoms atoms(&f);
       MP4::Atom *moov = atoms.atoms()[0];
       // original size + 'pgap' size + padding
-      CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(77 + 25 + 974), moov->length());
+      CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(85 + 25 + 974), moov->length());
     }
   }
 

@@ -58,16 +58,16 @@ MP4::Atom::Atom(File *file, int depth)
   : d(std::make_unique<AtomPrivate>(file->tell()))
 {
   unsigned int atomCount = 0;
-  read(file, depth, atomCount);
+  read(file, depth, atomCount, file->length());
 }
 
-MP4::Atom::Atom(File *file, int depth, unsigned int &atomCount)
+MP4::Atom::Atom(File *file, int depth, unsigned int &atomCount, offset_t parentEnd)
   : d(std::make_unique<AtomPrivate>(file->tell()))
 {
-  read(file, depth, atomCount);
+  read(file, depth, atomCount, parentEnd);
 }
 
-void MP4::Atom::read(File *file, int depth, unsigned int &atomCount)
+void MP4::Atom::read(File *file, int depth, unsigned int &atomCount, offset_t parentEnd)
 {
   if(++atomCount > MAX_MP4_ATOM_COUNT) {
     debug("MP4: Maximum atom count exceeded");
@@ -91,15 +91,15 @@ void MP4::Atom::read(File *file, int depth, unsigned int &atomCount)
   d->length = header.toUInt();
 
   if(d->length == 0) {
-    // The last atom which extends to the end of the file.
-    d->length = file->length() - d->offset;
+    // The last atom which extends to the end of its parent.
+    d->length = parentEnd - d->offset;
   }
   else if(d->length == 1) {
     // The atom has a 64-bit length.
     d->length = file->readBlock(8).toLongLong();
   }
 
-  if(d->length < 8 || d->length > file->length() - d->offset) {
+  if(d->length < 8 || d->length > parentEnd - d->offset) {
     debug("MP4: Invalid atom size");
     d->length = 0;
     file->seek(0, File::End);
@@ -144,7 +144,7 @@ void MP4::Atom::read(File *file, int depth, unsigned int &atomCount)
           file->seek(0, File::End);
           return;
         }
-        auto child = new MP4::Atom(file, depth + 1, atomCount);
+        auto child = new MP4::Atom(file, depth + 1, atomCount, d->offset + d->length);
         d->children.append(child);
         if(child->d->length == 0)
           return;
@@ -264,7 +264,7 @@ void MP4::Atoms::read(File *file)
   offset_t end = file->tell();
   file->seek(0);
   while(file->tell() + 8 <= end) {
-    auto atom = new MP4::Atom(file, 0, atomCount);
+    auto atom = new MP4::Atom(file, 0, atomCount, end);
     d->atoms.append(atom);
     if (atom->length() == 0)
       break;
