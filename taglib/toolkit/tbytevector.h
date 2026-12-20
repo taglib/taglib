@@ -69,7 +69,8 @@ namespace TagLib {
     ByteVector(const ByteVector &v);
 
     /*!
-     * Constructs a byte vector that is a copy of \a v.
+     * Constructs a byte vector that is a copy of the bytes of \a v from
+     * \a offset on, at most \a length of them.
      */
     ByteVector(const ByteVector &v, unsigned int offset, unsigned int length);
 

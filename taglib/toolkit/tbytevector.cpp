@@ -265,8 +265,8 @@ public:
 
   ByteVectorPrivate(const ByteVectorPrivate &d, unsigned int o, unsigned int l) :
     data(d.data),
-    offset(d.offset + o),
-    length(l)
+    offset(d.offset + std::min(o, d.length)),
+    length(std::min(l, d.length - std::min(o, d.length)))
   {
   }
 
@@ -397,9 +397,6 @@ const char *ByteVector::data() const
 
 ByteVector ByteVector::mid(unsigned int index, unsigned int length) const
 {
-  index  = std::min(index, size());
-  length = std::min(length, size() - index);
-
   return ByteVector(*this, index, length);
 }
 
