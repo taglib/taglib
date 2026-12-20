@@ -139,6 +139,7 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testFreeForm);
   CPPUNIT_TEST(testCheckValid);
   CPPUNIT_TEST(testChildAtomExceedingParent);
+  CPPUNIT_TEST(testUserDataTerminator);
   CPPUNIT_TEST(testHasTag);
   CPPUNIT_TEST(testIsEmpty);
   CPPUNIT_TEST(testUpdateStco);
@@ -432,6 +433,48 @@ public:
   {
     MP4::File f(TEST_FILE_PATH_C("empty.aiff"));
     CPPUNIT_ASSERT(!f.isValid());
+  }
+
+  // The user data list can be terminated by a 32-bit zero, see "User Data
+  // Atoms" in the QuickTime File Format Specification.
+  void testUserDataTerminator()
+  {
+    const auto atom = [](const char *name, const ByteVector &content) {
+      return ByteVector::fromUInt(content.size() + 8) + ByteVector(name) + content;
+    };
+    const ByteVector terminator(4, '\0');
+    const ByteVector data = PlainFile(TEST_FILE_PATH_C("no-tags.m4a")).readAll();
+    // ftyp, mdat, mdat | moov: mvhd, iods, trak, empty udta | free
+    CPPUNIT_ASSERT_EQUAL(ByteVector("\0\0\x05\x08moov", 8), data.mid(1497, 8));
+    CPPUNIT_ASSERT_EQUAL(ByteVector("\0\0\0\x08udta", 8), data.mid(2777, 8));
+    const int trak = data.find("trak") - 4;
+    const ByteVector trackUdta =
+      atom("udta", atom("name", ByteVector("Track")) + terminator);
+    const ByteVector moov = atom("moov", data.mid(1505, trak - 1505) +
+      atom("trak", data.mid(trak + 8, 2777 - trak - 8) + trackUdta) +
+      atom("udta", terminator));
+
+    for(const bool atEnd : {false, true}) {
+      ByteVectorStream stream(data.mid(0, 1497) + moov +
+                              (atEnd ? ByteVector() : data.mid(2785)));
+      {
+        MP4::File f(&stream);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT_EQUAL(3708, f.audioProperties()->lengthInMilliseconds());
+        const MP4::Atoms atoms(&f);
+        CPPUNIT_ASSERT(atoms.find("moov", "trak", "udta", "name"));
+        CPPUNIT_ASSERT(atoms.find("moov", "udta"));
+        f.tag()->setTitle("Title");
+        CPPUNIT_ASSERT(f.save());
+      }
+      stream.seek(0);
+      {
+        MP4::File f(&stream);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT_EQUAL(String("Title"), f.tag()->title());
+        CPPUNIT_ASSERT_EQUAL(3708, f.audioProperties()->lengthInMilliseconds());
+      }
+    }
   }
 
   void testChildAtomExceedingParent()

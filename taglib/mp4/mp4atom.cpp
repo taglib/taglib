@@ -137,6 +137,10 @@ void MP4::Atom::read(File *file, int depth, unsigned int &atomCount, offset_t pa
         return;
       }
       while(file->tell() < d->offset + d->length) {
+        if(d->name == "udta" && d->offset + d->length - file->tell() == 4) {
+          // QuickTime can end the list of user data with a 32-bit zero.
+          break;
+        }
         if(d->children.size() >= MAX_MP4_ATOM_COUNT_PER_LEVEL) {
           debug("MP4: Maximum atom count exceeded");
           d->children.clear();
@@ -149,6 +153,7 @@ void MP4::Atom::read(File *file, int depth, unsigned int &atomCount, offset_t pa
         if(child->d->length == 0)
           return;
       }
+      file->seek(d->offset + d->length);
       return;
     }
   }
