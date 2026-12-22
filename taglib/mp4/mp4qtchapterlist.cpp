@@ -128,7 +128,7 @@ namespace
     }
 
     // A fragmented file has a moof for each fragment.
-    for(const auto &moof : atoms->atoms()) {
+    for(const MP4::Atom *moof : atoms->atoms()) {
       if(moof->name() != "moof")
         continue;
       const MP4::AtomList tfhd = moof->findall("tfhd", true);

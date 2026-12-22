@@ -276,6 +276,22 @@ public:
         CPPUNIT_ASSERT(f.save());
         checkFragments(f, 1);
       }
+      stream.seek(0);
+      {
+        MP4::File f(&stream);
+        f.setNeroChapters(MP4::ChapterList{
+          MP4::Chapter("First", 0), MP4::Chapter("Second", 1000)
+        });
+        CPPUNIT_ASSERT(f.save());
+        checkFragments(f, 1);
+      }
+      stream.seek(0);
+      {
+        MP4::File f(&stream);
+        f.setNeroChapters(MP4::ChapterList());
+        CPPUNIT_ASSERT(f.save());
+        checkFragments(f, 1);
+      }
     }
   }
 

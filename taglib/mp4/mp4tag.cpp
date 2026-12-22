@@ -417,7 +417,7 @@ MP4::Tag::updateOffsets(offset_t delta, offset_t offset)
   }
 
   // A fragmented file has a moof for each fragment.
-  for(const auto &moof : d->atoms->atoms()) {
+  for(const MP4::Atom *moof : d->atoms->atoms()) {
     if(moof->name() != "moof") {
       continue;
     }
