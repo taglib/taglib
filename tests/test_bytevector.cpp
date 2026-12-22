@@ -687,6 +687,13 @@ public:
     CPPUNIT_ASSERT_EQUAL(ByteVector(notEmpty).append(empty), notEmpty);
     CPPUNIT_ASSERT_EQUAL(mutEmpty.append('A'), notEmpty);
     CPPUNIT_ASSERT_EQUAL(mutEmpty.resize(0), empty);
+    CPPUNIT_ASSERT(!(empty < empty));
+    CPPUNIT_ASSERT(empty < notEmpty);
+    CPPUNIT_ASSERT(!(notEmpty < empty));
+    CPPUNIT_ASSERT(!(empty > empty));
+    CPPUNIT_ASSERT(notEmpty > empty);
+    CPPUNIT_ASSERT(empty == "");
+    CPPUNIT_ASSERT(!(notEmpty == ""));
     CPPUNIT_ASSERT_EQUAL(empty.size(), 0U);
     CPPUNIT_ASSERT(empty.begin() == empty.end());
     CPPUNIT_ASSERT(empty.cbegin() == empty.cend());
