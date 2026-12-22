@@ -136,8 +136,9 @@ void MP4::Atom::read(File *file, int depth, unsigned int &atomCount, offset_t pa
         debug("MP4: Maximum nesting depth exceeded");
         return;
       }
-      while(file->tell() < d->offset + d->length) {
-        if(d->name == "udta" && d->offset + d->length - file->tell() == 4) {
+      offset_t filePos;
+      while((filePos = file->tell()) < d->offset + d->length) {
+        if(d->name == "udta" && d->offset + d->length - filePos == 4) {
           // QuickTime can end the list of user data with a 32-bit zero.
           break;
         }
