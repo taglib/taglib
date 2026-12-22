@@ -416,7 +416,11 @@ MP4::Tag::updateOffsets(offset_t delta, offset_t offset)
     }
   }
 
-  if(MP4::Atom *moof = d->atoms->find("moof")) {
+  // A fragmented file has a moof for each fragment.
+  for(const MP4::Atom *moof : d->atoms->atoms()) {
+    if(moof->name() != "moof") {
+      continue;
+    }
     const MP4::AtomList tfhd = moof->findall("tfhd", true);
     for(const auto &atom : tfhd) {
       if(atom->offset() > offset) {
