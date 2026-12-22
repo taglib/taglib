@@ -1110,6 +1110,14 @@ public:
       Matroska::File truncatedFile(&truncatedStream, true, AudioProperties::Accurate);
       CPPUNIT_ASSERT(!truncatedFile.isValid());
     }
+    {
+      // A DocType element where the EBML header is expected must be
+      // rejected without casting it to a MasterElement first.
+      ByteVector data("\x42\x82\x88" "matroska", 11);
+      ByteVectorStream stream(data);
+      Matroska::File f(&stream, true, AudioProperties::Accurate);
+      CPPUNIT_ASSERT(!f.isValid());
+    }
   }
 
   void testSegmentSizeChange()

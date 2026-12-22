@@ -409,13 +409,14 @@ void Matroska::File::read(bool readProperties, Properties::ReadStyle readStyle)
   const offset_t fileLength = length();
 
   // Find the EBML Header
-  const auto head = EBML::element_cast<EBML::Element::Id::EBMLHeader>(
-    EBML::Element::factory(*this, fileLength));
-  if(!head || head->getId() != EBML::Element::Id::EBMLHeader) {
+  auto headElement = EBML::Element::factory(*this, fileLength);
+  if(!headElement || headElement->getId() != EBML::Element::Id::EBMLHeader) {
     debug("Failed to find EBML head");
     setValid(false);
     return;
   }
+  const auto head = EBML::element_cast<EBML::Element::Id::EBMLHeader>(
+    std::move(headElement));
   if(readProperties) {
     head->read(*this);
   }
