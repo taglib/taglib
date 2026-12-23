@@ -508,6 +508,11 @@ void MPEG::File::read(bool readProperties, Properties::ReadStyle readStyle)
     d->tag.set(APEIndex, new APE::Tag(this, d->APELocation));
     d->APEOriginalSize = APETag()->footer()->completeTagSize();
     d->APELocation = d->APELocation + APE::Footer::size() - d->APEOriginalSize;
+
+    if(d->APELocation < 0) {
+      d->APELocation = -1;
+      d->APEOriginalSize = 0;
+    }
   }
 #endif
 
