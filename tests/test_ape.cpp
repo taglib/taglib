@@ -32,6 +32,7 @@
 #include "apetag.h"
 #include "id3v1tag.h"
 #include "apefile.h"
+#include "tbytevectorstream.h"
 #include <cppunit/extensions/HelperMacros.h>
 #include "utils.h"
 
@@ -42,6 +43,7 @@ class TestAPE : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestAPE);
   CPPUNIT_TEST(testProperties399);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testProperties399Tagged);
   CPPUNIT_TEST(testProperties399Id3v2);
   CPPUNIT_TEST(testProperties396);
@@ -66,6 +68,35 @@ public:
     CPPUNIT_ASSERT_EQUAL(16, f.audioProperties()->bitsPerSample());
     CPPUNIT_ASSERT_EQUAL(156556U, f.audioProperties()->sampleFrames());
     CPPUNIT_ASSERT_EQUAL(3990, f.audioProperties()->version());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the APE header must not wrap to a
+    // negative int sample rate.
+    ByteVector data = ByteVector::fromCString("MAC ");
+    data.append(ByteVector::fromUShort(3990, false)); // version
+    data.append(ByteVector(2, 0));
+    ByteVector descriptor(44, 0);
+    descriptor[0] = 52; // descriptorBytes
+    data.append(descriptor);
+    ByteVector header(24, 0);
+    const auto setUInt = [&header](unsigned int offset, unsigned int value) {
+      for(unsigned int i = 0; i < 4; i++)
+        header[offset + i] = static_cast<char>((value >> (8 * i)) & 0xff);
+    };
+    setUInt(4, 73728);       // blocksPerFrame
+    setUInt(8, 100);         // finalFrameBlocks
+    setUInt(12, 2);          // totalFrames
+    setUInt(20, 0xffffffffU); // sampleRate
+    header[16] = 16;         // bitsPerSample
+    header[18] = 2;          // channels
+    data.append(header);
+
+    ByteVectorStream stream(data);
+    APE::File f(&stream);
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testProperties399Tagged()
