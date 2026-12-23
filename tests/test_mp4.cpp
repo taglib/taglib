@@ -126,6 +126,7 @@ class TestMP4 : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestMP4);
   CPPUNIT_TEST(testPropertiesAAC);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testPropertiesAACWithoutBitrate);
   CPPUNIT_TEST(testPropertiesALAC);
   CPPUNIT_TEST(testPropertiesALACWithoutBitrate);
@@ -352,6 +353,35 @@ public:
     MP4::File fmp4File(&fmp4Stream);
     CPPUNIT_ASSERT(fmp4File.audioProperties());
     CPPUNIT_ASSERT_EQUAL(5000, fmp4File.audioProperties()->lengthInMilliseconds());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the sample entry must not wrap to a
+    // negative int sample rate, for any of the codec layouts that read it.
+    const struct {
+      const char *fileName;
+      const char *codecId;
+      int codecIdOffset;
+      int sampleRateOffset;
+    } cases[] = {
+      // AAC ('mp4a'), ALAC ('alac') and AC-3 ('ac-3') sample entries.
+      {"has-tags.m4a", "mp4a", 1890, 1916},
+      {"empty_alac.m4a", "alac", 410, 474},
+      {"ac3.m4a", "ac-3", 16857, 16883}
+    };
+    for(const auto &testCase : cases) {
+      ByteVector data = PlainFile(TEST_FILE_PATH_C(testCase.fileName)).readAll();
+      CPPUNIT_ASSERT_EQUAL(ByteVector(testCase.codecId),
+                           data.mid(testCase.codecIdOffset, 4));
+      for(int offset = testCase.sampleRateOffset;
+          offset < testCase.sampleRateOffset + 4; ++offset)
+        data[offset] = static_cast<char>(0xff);
+      ByteVectorStream stream(data);
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT(f.audioProperties());
+      CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
+    }
   }
 
   void testPropertiesAACWithoutBitrate()
