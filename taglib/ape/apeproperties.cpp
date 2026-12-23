@@ -177,7 +177,11 @@ void APE::Properties::analyzeCurrent(File *file)
 
   // Get the APE info
   d->channels      = header.toShort(18, false);
-  d->sampleRate    = header.toUInt(20, false);
+  // The sample rate is read from the file as an unsigned int, so a value
+  // above INT_MAX would wrap to a negative int sample rate.
+  if(const unsigned int sampleRate = header.toUInt(20, false);
+     sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+    d->sampleRate = static_cast<int>(sampleRate);
   d->bitsPerSample = header.toShort(16, false);
 
   const unsigned int totalFrames = header.toUInt(12, false);
@@ -213,8 +217,10 @@ void APE::Properties::analyzeOld(File *file)
     blocksPerFrame = 9216;
 
   // Get the APE info
-  d->channels   = header.toShort(4, false);
-  d->sampleRate = header.toUInt(6, false);
+  d->channels = header.toShort(4, false);
+  if(const unsigned int sampleRate = header.toUInt(6, false);
+     sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+    d->sampleRate = static_cast<int>(sampleRate);
 
   const unsigned int finalFrameBlocks = header.toUInt(22, false);
   d->sampleFrames = (totalFrames - 1) * blocksPerFrame + finalFrameBlocks;
