@@ -357,7 +357,8 @@ void MPC::Properties::readSV7(const ByteVector &data, offset_t streamLength)
 
       if(d->bitrate == 0) {
         const double bitrate = static_cast<double>(streamLength) * 8.0 / length;
-        if(bitrate + 0.5 <= static_cast<double>(std::numeric_limits<int>::max()))
+        if(bitrate >= 0.0 &&
+           bitrate + 0.5 <= static_cast<double>(std::numeric_limits<int>::max()))
           d->bitrate = static_cast<int>(bitrate + 0.5);
       }
     }

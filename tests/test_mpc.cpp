@@ -32,6 +32,7 @@
 #include "apetag.h"
 #include "id3v1tag.h"
 #include "mpcfile.h"
+#include "tbytevectorstream.h"
 #include <cppunit/extensions/HelperMacros.h>
 #include "utils.h"
 
@@ -51,6 +52,7 @@ class TestMPC : public CppUnit::TestFixture
   CPPUNIT_TEST(testFuzzedFile4);
   CPPUNIT_TEST(testStripAndProperties);
   CPPUNIT_TEST(testRepeatedSave);
+  CPPUNIT_TEST(testNegativeStreamLength);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -187,6 +189,33 @@ public:
       CPPUNIT_ASSERT(f.hasAPETag());
       CPPUNIT_ASSERT(f.hasID3v1Tag());
     }
+  }
+
+  void testNegativeStreamLength()
+  {
+    // An APE footer claiming the whole file puts the APE tag at offset 0, so
+    // subtracting the ID3v2 tag size makes the stream length negative. The
+    // SV7 bitrate must not become negative (with a large enough ID3v2 tag it
+    // overflowed int in the double-to-int conversion).
+    ByteVector data("ID3\x04\x00\x00\x00\x00\x07\x5e", 10); // ID3v2, size 990
+    data.resize(1000);
+    ByteVector sv7(56, 0);
+    sv7[0] = 'M'; sv7[1] = 'P'; sv7[2] = '+'; sv7[3] = 7;
+    sv7[4] = 1;    // totalFrames = 1
+    sv7[8] = static_cast<char>(199); // gapless, lastFrameSamples = 1136
+    sv7[10] = 1;   // sampleRate = 48000
+    data.append(sv7);
+    data.append(ByteVector::fromCString("APETAGEX"));
+    data.append(ByteVector::fromUInt(2000, false));
+    data.append(ByteVector::fromUInt(1000 + 56 + 32, false)); // tagSize = file size
+    data.append(ByteVector::fromUInt(0, false));
+    data.append(ByteVector::fromUInt(0, false));
+    data.append(ByteVector(8, 0));
+
+    ByteVectorStream stream(data);
+    MPC::File f(&stream);
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitrate());
   }
 
 };
