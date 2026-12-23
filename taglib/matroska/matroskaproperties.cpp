@@ -23,6 +23,8 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <limits>
+
 #include "matroskaproperties.h"
 
 #include "matroskafile.h"
@@ -70,7 +72,12 @@ int Matroska::Properties::lengthInMilliseconds() const
 int Matroska::Properties::bitrate() const
 {
   if(d->bitrate == -1) {
-    d->bitrate = d->length != 0 ? static_cast<int>(d->file->length() * 8 / d->length) : 0;
+    // A short duration in a large file makes the quotient exceed the int
+    // bitrate() returns, and converting it would wrap to a negative
+    // bitrate. Report an unknown bitrate instead, as a zero length does.
+    const long long bitrate = d->length > 0 ? d->file->length() * 8 / d->length : 0;
+    d->bitrate = bitrate >= 0 && bitrate <= std::numeric_limits<int>::max()
+      ? static_cast<int>(bitrate) : 0;
   }
   return d->bitrate;
 }
