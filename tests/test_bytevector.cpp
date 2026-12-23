@@ -434,6 +434,12 @@ public:
     c[2] = 'X';
     CPPUNIT_ASSERT_EQUAL(ByteVector("78X"), c);
     CPPUNIT_ASSERT_EQUAL('9', a[9]);
+
+    // A slice is limited to the bytes of the source vector.
+    CPPUNIT_ASSERT_EQUAL(ByteVector("789"), ByteVector(a, 7, 10));
+    CPPUNIT_ASSERT_EQUAL(ByteVector("6"), ByteVector(b, 3, 0xffffffff));
+    CPPUNIT_ASSERT(ByteVector(a, 11, 1).isEmpty());
+    CPPUNIT_ASSERT(ByteVector(b, 5, 1).isEmpty());
   }
 
   void testResize()
