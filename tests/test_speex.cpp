@@ -23,6 +23,9 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include <fstream>
+#include <iterator>
+#include <string>
 #include "speexfile.h"
 #include "oggpageheader.h"
 #include <cppunit/extensions/HelperMacros.h>
@@ -35,6 +38,7 @@ class TestSpeex : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestSpeex);
   CPPUNIT_TEST(testAudioProperties);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testSplitPackets);
   CPPUNIT_TEST_SUITE_END();
 
@@ -50,6 +54,30 @@ public:
     CPPUNIT_ASSERT_EQUAL(-1, f.audioProperties()->bitrateNominal());
     CPPUNIT_ASSERT_EQUAL(2, f.audioProperties()->channels());
     CPPUNIT_ASSERT_EQUAL(44100, f.audioProperties()->sampleRate());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the Speex header must not wrap to a
+    // negative int sample rate.
+    ScopedFileCopy copy("empty", ".spx");
+    {
+      std::fstream file(copy.fileName().c_str(),
+                        std::ios::in | std::ios::out | std::ios::binary);
+      CPPUNIT_ASSERT(file.is_open());
+      string contents((std::istreambuf_iterator<char>(file)),
+                      std::istreambuf_iterator<char>());
+      const string::size_type pos = contents.find("Speex   ");
+      CPPUNIT_ASSERT(pos != string::npos);
+      file.clear();
+      // The rate field is 36 bytes into the Speex header packet.
+      file.seekp(static_cast<std::streamoff>(pos + 36));
+      const char sampleRate[] = "\xff\xff\xff\xff";
+      file.write(sampleRate, sizeof(sampleRate) - 1);
+    }
+    Ogg::Speex::File f(copy.fileName().c_str());
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testSplitPackets()
