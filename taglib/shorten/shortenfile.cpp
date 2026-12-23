@@ -26,6 +26,7 @@
 #include "shortenfile.h"
 
 #include <cmath>
+#include <limits>
 
 #include "shortenutils.h"
 
@@ -422,7 +423,11 @@ void Shorten::File::read(AudioProperties::ReadStyle propertiesStyle)
           if(props.channelCount != fmtChannelCount)
             debug("Shorten::File::read() -- Channel count mismatch between Shorten and 'fmt ' chunk.");
 
-          props.sampleRate = static_cast<int>(chunkData.toUInt(offset, false));
+          // The sample rate is read from the file as an unsigned int, so a
+          // value above INT_MAX would wrap to a negative int sample rate.
+          if(const unsigned int sampleRate = chunkData.toUInt(offset, false);
+             sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+            props.sampleRate = static_cast<int>(sampleRate);
           offset += 4;
 
           // Skip average bytes per second
@@ -525,11 +530,24 @@ void Shorten::File::read(AudioProperties::ReadStyle propertiesStyle)
 
           auto frac = chunkData.toULongLong(offset, true);
           offset += 8;
-          if(exp >= 0)
-            props.sampleRate = static_cast<int>(frac << exp);
-          else
-            props.sampleRate = static_cast<int>(
-              (frac + (static_cast<uint64_t>(1) << (-exp - 1))) >> -exp);
+          // The 80-bit float can name a sample rate above INT_MAX, which
+          // would wrap to a negative int (and the shift and the rounding
+          // addition can overflow before that). Only accept a value that
+          // fits in int, leaving the sample rate at its default otherwise.
+          const auto maxSampleRate =
+            static_cast<uint64_t>(std::numeric_limits<int>::max());
+          uint64_t sampleRate = maxSampleRate + 1;
+          if(exp >= 0) {
+            if(exp < 32 && frac <= (maxSampleRate >> exp))
+              sampleRate = frac << exp;
+          }
+          else {
+            sampleRate = frac >> -exp;
+            if(frac & (static_cast<uint64_t>(1) << (-exp - 1)))
+              ++sampleRate;
+          }
+          if(sampleRate <= maxSampleRate)
+            props.sampleRate = static_cast<int>(sampleRate);
 
           sawCommonChunk = true;
 
