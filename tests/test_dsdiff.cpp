@@ -27,6 +27,9 @@
 #include "tpropertymap.h"
 #include "dsdifffile.h"
 #include "plainfile.h"
+#include <fstream>
+#include <iterator>
+#include <string>
 #include <cppunit/extensions/HelperMacros.h>
 #include "utils.h"
 
@@ -37,6 +40,7 @@ class TestDSDIFF : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestDSDIFF);
   CPPUNIT_TEST(testProperties);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testTags);
   CPPUNIT_TEST(testSaveID3v2);
   CPPUNIT_TEST(testSaveID3v23);
@@ -58,6 +62,30 @@ public:
     CPPUNIT_ASSERT_EQUAL(2822400, f.audioProperties()->sampleRate());
     CPPUNIT_ASSERT_EQUAL(1, f.audioProperties()->bitsPerSample());
     CPPUNIT_ASSERT_EQUAL(static_cast<long long>(28224), f.audioProperties()->sampleCount());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the FS chunk must not wrap to a
+    // negative int sample rate.
+    ScopedFileCopy copy("empty10ms", ".dff");
+    {
+      std::fstream file(copy.fileName().c_str(),
+                        std::ios::in | std::ios::out | std::ios::binary);
+      CPPUNIT_ASSERT(file.is_open());
+      string contents((std::istreambuf_iterator<char>(file)),
+                      std::istreambuf_iterator<char>());
+      const string::size_type pos = contents.find("FS  ");
+      CPPUNIT_ASSERT(pos != string::npos);
+      file.clear();
+      // Chunk ID (4 bytes) and size (8 bytes) precede the sample rate.
+      file.seekp(static_cast<std::streamoff>(pos + 12));
+      const char sampleRate[] = "\xff\xff\xff\xff";
+      file.write(sampleRate, sizeof(sampleRate) - 1);
+    }
+    DSDIFF::File f(copy.fileName().c_str());
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testTags()
