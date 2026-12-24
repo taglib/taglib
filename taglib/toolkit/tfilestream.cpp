@@ -35,6 +35,7 @@
 
 #include "tstring.h"
 #include "tdebug.h"
+#include <algorithm>
 
 using namespace TagLib;
 
@@ -129,12 +130,16 @@ namespace
 
   size_t readFile(FileHandle file, ByteVector &buffer)
   {
-    return fread(buffer.data(), sizeof(char), buffer.size(), file);
+    if(buffer.isEmpty())
+    return 0;
+  return fread(buffer.data(), sizeof(char), buffer.size(), file);
   }
 
   size_t writeFile(FileHandle file, const ByteVector &buffer)
   {
-    return fwrite(buffer.data(), sizeof(char), buffer.size(), file);
+    if(buffer.isEmpty())
+    return 0;
+  return fwrite(buffer.data(), sizeof(char), buffer.size(), file);
   }
 
 #endif  // _WIN32
@@ -258,6 +263,13 @@ void FileStream::insert(const ByteVector &data, offset_t start, size_t replace)
     return;
   }
 
+  const offset_t fileLength = length();
+  if(start < 0 || start > fileLength ||
+     replace > static_cast<size_t>(fileLength - start)) {
+    debug("FileStream::insert() -- Replacement range is out of bounds.");
+    return;
+  }
+
   if(data.size() == replace) {
     seek(start);
     writeBlock(data);
@@ -333,6 +345,13 @@ void FileStream::removeBlock(offset_t start, size_t length)
     debug("FileStream::removeBlock() -- invalid file.");
     return;
   }
+
+  const offset_t fileLength = this->length();
+  if(start < 0 || start > fileLength) {
+    debug("FileStream::removeBlock() -- Start position is out of bounds.");
+    return;
+  }
+  length = std::min(length, static_cast<size_t>(fileLength - start));
 
   unsigned int bufferLength = bufferSize();
 
