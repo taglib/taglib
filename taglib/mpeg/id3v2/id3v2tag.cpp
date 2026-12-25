@@ -23,6 +23,7 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
+#include "id3v2frameutils.h"
 #include "id3v2tag.h"
 
 #include <algorithm>
@@ -914,6 +915,7 @@ void ID3v2::Tag::read()
 
 void ID3v2::Tag::parse(const ByteVector &origData)
 {
+  FrameParseScope parseScope(origData.size());
   ByteVector data = origData;
 
   if(d->header.unsynchronisation() && d->header.majorVersion() <= 3)
