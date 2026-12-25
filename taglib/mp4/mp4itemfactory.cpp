@@ -453,8 +453,9 @@ MP4::AtomDataList ItemFactory::parseData2(
   unsigned int pos = 0;
   while(pos < data.size()) {
     const auto length = static_cast<int>(data.toUInt(pos));
-    if(length < 12) {
-      debug("MP4: Too short atom");
+    const int headerSize = freeForm && i < 2 ? 12 : 16;
+    if(length < headerSize || static_cast<unsigned int>(length) > data.size() - pos) {
+      debug("MP4: Invalid atom size");
       return result;
     }
 
@@ -651,8 +652,8 @@ std::pair<String, Item> ItemFactory::parseCovr(
   unsigned int pos = 0;
   while(pos < data.size()) {
     const int length = static_cast<int>(data.toUInt(pos));
-    if(length < 12) {
-      debug("MP4: Too short atom");
+    if(length < 16 || static_cast<unsigned int>(length) > data.size() - pos) {
+      debug("MP4: Invalid atom size");
       break;
     }
 
