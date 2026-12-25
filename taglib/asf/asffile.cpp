@@ -775,6 +775,11 @@ void ASF::File::read()
       obj = streamPropertiesObject;
     }
     else if(guid == contentDescriptionGuid) {
+      if(d->contentDescriptionObject) {
+        debug("ASF::File::read(): Duplicate content description object.");
+        setValid(false);
+        break;
+      }
       d->contentDescriptionObject = new FilePrivate::ContentDescriptionObject();
       obj = d->contentDescriptionObject;
     }
