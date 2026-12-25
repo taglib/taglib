@@ -91,32 +91,33 @@ FileName File::name() const
 
 PropertyMap File::properties() const
 {
-  return tag()->properties();
+  return tag() ? tag()->properties() : PropertyMap();
 }
 
 void File::removeUnsupportedProperties(const StringList &properties)
 {
-  tag()->removeUnsupportedProperties(properties);
+  if(tag())
+    tag()->removeUnsupportedProperties(properties);
 }
 
 PropertyMap File::setProperties(const PropertyMap &properties)
 {
-  return tag()->setProperties(properties);
+  return tag() ? tag()->setProperties(properties) : properties;
 }
 
 StringList File::complexPropertyKeys() const
 {
-  return tag()->complexPropertyKeys();
+  return tag() ? tag()->complexPropertyKeys() : StringList();
 }
 
 List<VariantMap> File::complexProperties(const String &key) const
 {
-  return tag()->complexProperties(key);
+  return tag() ? tag()->complexProperties(key) : List<VariantMap>();
 }
 
 bool File::setComplexProperties(const String &key, const List<VariantMap> &value)
 {
-  return tag()->setComplexProperties(key, value);
+  return tag() ? tag()->setComplexProperties(key, value) : false;
 }
 
 ByteVector File::readBlock(size_t length)
