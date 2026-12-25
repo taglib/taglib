@@ -97,6 +97,7 @@ class TestDeferredWriteStream : public CppUnit::TestFixture
   CPPUNIT_TEST(testBytesToMove);
   CPPUNIT_TEST(testReadOnlyCommitRefused);
   CPPUNIT_TEST(testMP4SaveMatchesFileStream);
+  CPPUNIT_TEST(testOutOfBounds);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -278,6 +279,23 @@ public:
     // The grown moov displaces all of mdat (and the part of moov after the edit).
     const offset_t mdatSize = static_cast<offset_t>(original.size()) - (original.find("mdat") - 4);
     CPPUNIT_ASSERT(moved >= mdatSize);
+  }
+
+  void testOutOfBounds()
+  {
+    ByteVectorStream underlying(ByteVector("abc", 3));
+    DeferredWriteStream deferred(&underlying);
+
+    deferred.insert(ByteVector("x", 1), -1, 0);
+    deferred.insert(ByteVector("x", 1), 4, 0);
+    deferred.insert(ByteVector("x", 1), 0, 4);
+    deferred.insert(ByteVector("x", 1), 2, 2);
+    deferred.removeBlock(-1, 1);
+    deferred.removeBlock(4, 1);
+    CPPUNIT_ASSERT_EQUAL(ByteVector("abc", 3), wholeContent(deferred));
+
+    deferred.removeBlock(1, 100);
+    CPPUNIT_ASSERT_EQUAL(ByteVector("a", 1), wholeContent(deferred));
   }
 };
 
