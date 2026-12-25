@@ -330,7 +330,10 @@ void DSDIFF::File::removeRootChunk(unsigned int i)
 
     d->chunks.erase(d->chunks.begin() + i);
     for(int &cci : d->childChunkIndex) {
-      if(cci > static_cast<int>(i)) {
+      if(cci == static_cast<int>(i)) {
+        cci = -1;
+      }
+      else if(cci > static_cast<int>(i)) {
         --cci;
       }
     }
@@ -584,7 +587,10 @@ void DSDIFF::File::setChildChunkData(const ByteVector &name,
 
 void DSDIFF::File::updateRootChunksStructure(unsigned int startingChunk)
 {
-  for(unsigned int i = startingChunk; i < d->chunks.size(); i++)
+  if(startingChunk == 0 && !d->chunks.empty())
+    d->chunks.front().offset = 28; // FRM8 header, form type and chunk header
+
+  for(unsigned int i = std::max(1U, startingChunk); i < d->chunks.size(); i++)
     d->chunks[i].offset = d->chunks[i - 1].offset + 12
       + d->chunks[i - 1].size + d->chunks[i - 1].padding;
 
@@ -593,7 +599,7 @@ void DSDIFF::File::updateRootChunksStructure(unsigned int startingChunk)
   if(d->childChunkIndex[PROPChunk] >= static_cast<int>(startingChunk)) {
     if(ChunkList &childChunksToUpdate = d->childChunks[PROPChunk];
        !childChunksToUpdate.empty()) {
-      childChunksToUpdate[0].offset = d->chunks[d->childChunkIndex[PROPChunk]].offset + 12;
+      childChunksToUpdate[0].offset = d->chunks[d->childChunkIndex[PROPChunk]].offset + 16;
       for(unsigned int i = 1; i < childChunksToUpdate.size(); i++)
         childChunksToUpdate[i].offset = childChunksToUpdate[i - 1].offset + 12
           + childChunksToUpdate[i - 1].size + childChunksToUpdate[i - 1].padding;
