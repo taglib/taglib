@@ -84,12 +84,12 @@ Ogg::XiphComment *Speex::File::tag() const
 
 PropertyMap Speex::File::properties() const
 {
-  return d->comment->properties();
+  return d->comment ? d->comment->properties() : PropertyMap();
 }
 
 PropertyMap Speex::File::setProperties(const PropertyMap &properties)
 {
-  return d->comment->setProperties(properties);
+  return d->comment ? d->comment->setProperties(properties) : properties;
 }
 
 Speex::Properties *Speex::File::audioProperties() const

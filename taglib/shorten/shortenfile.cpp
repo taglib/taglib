@@ -228,12 +228,12 @@ Shorten::Tag *Shorten::File::tag() const
 
 PropertyMap Shorten::File::properties() const
 {
-  return d->tag->properties();
+  return d->tag ? d->tag->properties() : PropertyMap();
 }
 
 PropertyMap Shorten::File::setProperties(const PropertyMap &properties)
 {
-  return d->tag->setProperties(properties);
+  return d->tag ? d->tag->setProperties(properties) : properties;
 }
 
 Shorten::Properties *Shorten::File::audioProperties() const
