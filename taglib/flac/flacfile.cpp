@@ -240,6 +240,17 @@ bool FLAC::File::save()
     return false;
   }
 
+  // A block with a wrong size, such as a picture of more than 16 MB whose size
+  // was cut to 24 bits, makes scan() end somewhere else. Then the audio is not
+  // where it seems to be, and writing the metadata would damage the file.
+  seek(d->streamStart);
+  const ByteVector sync = readBlock(2);
+  if(sync.size() == 2 && (static_cast<unsigned char>(sync[0]) != 0xFF ||
+                          (static_cast<unsigned char>(sync[1]) & 0xFE) != 0xF8)) {
+    debug("FLAC::File::save() -- No audio frame found after the metadata.");
+    return false;
+  }
+
   // Create new vorbis comments
   if(!hasXiphComment())
     Tag::duplicate(&d->tag, xiphComment(true), false);
