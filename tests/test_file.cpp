@@ -38,6 +38,7 @@ class TestFile : public CppUnit::TestFixture
   CPPUNIT_TEST(testRFindAcrossBufferBoundary);
   CPPUNIT_TEST(testSeek);
   CPPUNIT_TEST(testTruncate);
+  CPPUNIT_TEST(testOutOfBounds);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -155,6 +156,32 @@ public:
     CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(4128), f.tell());
     f.seek(300, File::Current);
     CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(4428), f.tell());
+  }
+
+  void testOutOfBounds()
+  {
+    ScopedFileCopy copy("empty", ".ogg");
+    std::string name = copy.fileName();
+
+    PlainFile f(name.c_str());
+    f.seek(0);
+    f.writeBlock(ByteVector("abc", 3));
+    f.truncate(3);
+
+    f.insert(ByteVector("x", 1), -1, 0);
+    f.insert(ByteVector("x", 1), 4, 0);
+    f.insert(ByteVector("x", 1), 0, 4);
+    f.insert(ByteVector("x", 1), 2, 2);
+    f.removeBlock(-1, 1);
+    f.removeBlock(4, 1);
+    CPPUNIT_ASSERT_EQUAL(ByteVector("abc", 3), f.readAll());
+
+    f.removeBlock(1, 100);
+    CPPUNIT_ASSERT_EQUAL(ByteVector("a", 1), f.readAll());
+
+    f.removeBlock(0, 1);
+    f.insert(ByteVector(), 0, 0);
+    CPPUNIT_ASSERT_EQUAL(static_cast<offset_t>(0), f.length());
   }
 
   void testTruncate()
