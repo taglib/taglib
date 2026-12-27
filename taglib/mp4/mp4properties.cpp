@@ -54,6 +54,16 @@ namespace
 
     return totalLength;
   }
+
+  // The sample rate is read from the file as an unsigned int, so a value
+  // above INT_MAX would wrap to a negative int sample rate. Report such a
+  // value as unknown (0) instead.
+  int toSampleRate(unsigned int sampleRate)
+  {
+    if(sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+      return static_cast<int>(sampleRate);
+    return 0;
+  }
 }  // namespace
 
 class MP4::Properties::PropertiesPrivate
@@ -309,7 +319,7 @@ MP4::Properties::read(File *file, const Atoms *atoms)
     d->codec         = AAC;
     d->channels      = data.toShort(40U);
     d->bitsPerSample = data.toShort(42U);
-    d->sampleRate    = data.toUInt(46U);
+    d->sampleRate    = toSampleRate(data.toUInt(46U));
     if(data.containsAt("esds", 56) && data.at(64) == 0x03) {
       unsigned int pos = 65;
       if(data.containsAt("\x80\x80\x80", pos)) {
@@ -339,7 +349,7 @@ MP4::Properties::read(File *file, const Atoms *atoms)
       d->bitsPerSample = data.at(69);
       d->channels      = data.at(73);
       d->bitrate       = static_cast<int>(data.toUInt(80U) / 1000.0 + 0.5);
-      d->sampleRate    = data.toUInt(84U);
+      d->sampleRate    = toSampleRate(data.toUInt(84U));
 
       if(d->bitrate == 0 && d->length > 0) {
         // There are files which do not contain a nominal bitrate, e.g. those
@@ -367,7 +377,7 @@ MP4::Properties::read(File *file, const Atoms *atoms)
     d->codec         = codecMap.value(data.mid(20, 4), Unknown);
     d->channels      = data.toShort(40U);
     d->bitsPerSample = data.toShort(42U);
-    d->sampleRate    = data.toUInt(46U);
+    d->sampleRate    = toSampleRate(data.toUInt(46U));
 
     if(d->codec == FLAC) {
       // The AudioSampleEntry sample rate field is only 16 bits wide, so read
