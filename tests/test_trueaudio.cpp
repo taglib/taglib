@@ -26,7 +26,9 @@
 #include <string>
 #include <cstdio>
 
+#include "tbytevectorstream.h"
 #include "tpropertymap.h"
+#include "plainfile.h"
 #include "id3v1tag.h"
 #include "id3v2tag.h"
 #include "trueaudiofile.h"
@@ -40,6 +42,7 @@ class TestTrueAudio : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestTrueAudio);
   CPPUNIT_TEST(testReadPropertiesWithoutID3v2);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testReadPropertiesWithTags);
   CPPUNIT_TEST(testStripAndProperties);
   CPPUNIT_TEST(testRepeatedSave);
@@ -59,6 +62,20 @@ public:
     CPPUNIT_ASSERT_EQUAL(16, f.audioProperties()->bitsPerSample());
     CPPUNIT_ASSERT_EQUAL(162496U, f.audioProperties()->sampleFrames());
     CPPUNIT_ASSERT_EQUAL(1, f.audioProperties()->ttaVersion());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the TTA1 header must not wrap to a
+    // negative int sample rate.
+    ByteVector ttaData = PlainFile(TEST_FILE_PATH_C("empty.tta")).readAll();
+    CPPUNIT_ASSERT_EQUAL(ByteVector("TTA1"), ttaData.mid(0, 4));
+    for(int offset = 10; offset < 14; ++offset)
+      ttaData[offset] = static_cast<char>(0xff);
+    ByteVectorStream ttaStream(ttaData);
+    TrueAudio::File f(&ttaStream);
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testReadPropertiesWithTags()
