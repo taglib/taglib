@@ -128,18 +128,27 @@ void DSF::Properties::read(const ByteVector &data)
   d->sampleCount = data.toLongLong(24U,false);
   d->blockSizePerChannel = data.toUInt(32U,false);
 
-  d->bitrate = static_cast<unsigned int>(
-      d->samplingFrequency * d->bitsPerSample * d->channelNum / 1000.0 + 0.5);
+  // The three factors come straight from the file, so their product can wrap
+  // around unsigned int before the division and report a small, wrong bitrate.
+  // Compute it in double instead, and report an unknown bitrate when the result
+  // does not fit the int that bitrate() returns.
+  const double bitrate = static_cast<double>(d->samplingFrequency) *
+    d->bitsPerSample * d->channelNum / 1000.0 + 0.5;
+  d->bitrate = bitrate < static_cast<double>(std::numeric_limits<int>::max())
+    ? static_cast<unsigned int>(bitrate) : 0;
 
   // sampleCount and samplingFrequency both come straight from the file, so the
-  // millisecond count can land outside unsigned int, and converting a double that
-  // does not fit the destination type is undefined. Report an unknown length rather
-  // than converting, which is what a zero sampling frequency already does.
+  // millisecond count can land outside int, and converting a double that does
+  // not fit the destination type is undefined. The bound is int, not unsigned
+  // int, because lengthInMilliseconds() returns int: a count between the two
+  // maxima was stored and then reported as a negative length. Report an
+  // unknown length rather than converting, which is what a zero sampling
+  // frequency already does.
   d->length = 0;
   if(d->samplingFrequency > 0 && d->sampleCount > 0) {
     const double milliseconds =
       static_cast<double>(d->sampleCount) * 1000.0 / d->samplingFrequency + 0.5;
-    if(milliseconds < static_cast<double>(std::numeric_limits<unsigned int>::max()))
+    if(milliseconds < static_cast<double>(std::numeric_limits<int>::max()))
       d->length = static_cast<unsigned int>(milliseconds);
   }
 }
