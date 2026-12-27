@@ -137,7 +137,11 @@ void Vorbis::Properties::read(File *file)
   d->channels = static_cast<unsigned char>(data[pos]);
   pos += 1;
 
-  d->sampleRate = data.toUInt(pos, false);
+  // The sample rate is read from the file as an unsigned int, so a value
+  // above INT_MAX would wrap to a negative int sample rate.
+  if(const unsigned int sampleRate = data.toUInt(pos, false);
+     sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+    d->sampleRate = static_cast<int>(sampleRate);
   pos += 4;
 
   d->bitrateMaximum = data.toUInt(pos, false);

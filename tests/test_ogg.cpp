@@ -25,6 +25,8 @@
 
 #include <string>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 #include "tag.h"
 #include "tstringlist.h"
@@ -48,6 +50,7 @@ class TestOGG : public CppUnit::TestFixture
   CPPUNIT_TEST(testDictInterface1);
   CPPUNIT_TEST(testDictInterface2);
   CPPUNIT_TEST(testAudioProperties);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testMultiplexed);
   CPPUNIT_TEST(testPageChecksum);
   CPPUNIT_TEST(testPageGranulePosition);
@@ -200,6 +203,31 @@ public:
     CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitrateMaximum());
     CPPUNIT_ASSERT_EQUAL(112000, f.audioProperties()->bitrateNominal());
     CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitrateMinimum());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the identification header must not wrap
+    // to a negative int sample rate.
+    ScopedFileCopy copy("empty", ".ogg");
+    {
+      std::fstream file(copy.fileName().c_str(),
+                        std::ios::in | std::ios::out | std::ios::binary);
+      CPPUNIT_ASSERT(file.is_open());
+      string contents((std::istreambuf_iterator<char>(file)),
+                      std::istreambuf_iterator<char>());
+      const string::size_type pos = contents.find("\x01vorbis");
+      CPPUNIT_ASSERT(pos != string::npos);
+      file.clear();
+      // Identification header ID (7 bytes), version (4 bytes) and channels
+      // (1 byte) precede the sample rate.
+      file.seekp(static_cast<std::streamoff>(pos + 12));
+      const char sampleRate[] = "\xff\xff\xff\xff";
+      file.write(sampleRate, sizeof(sampleRate) - 1);
+    }
+    Ogg::Vorbis::File f(copy.fileName().c_str());
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testMultiplexed()
