@@ -265,7 +265,7 @@ void FileStream::insert(const ByteVector &data, offset_t start, size_t replace)
 
   const offset_t fileLength = length();
   if(start < 0 || start > fileLength ||
-     replace > static_cast<size_t>(fileLength - start)) {
+     static_cast<unsigned long long>(replace) > static_cast<unsigned long long>(fileLength - start)) {
     debug("FileStream::insert() -- Replacement range is out of bounds.");
     return;
   }
@@ -351,7 +351,7 @@ void FileStream::removeBlock(offset_t start, size_t length)
     debug("FileStream::removeBlock() -- Start position is out of bounds.");
     return;
   }
-  length = (std::min)(length, static_cast<size_t>(fileLength - start));
+  length = (std::min)(static_cast<unsigned long long>(length), static_cast<unsigned long long>(fileLength - start));
 
   unsigned int bufferLength = bufferSize();
 

@@ -358,7 +358,7 @@ void DeferredWriteStream::insert(const ByteVector &data, offset_t start, size_t 
 {
   const offset_t contentLength = d->contentLength();
   if(start < 0 || start > contentLength ||
-     replace > static_cast<size_t>(contentLength - start)) {
+     static_cast<unsigned long long>(replace) > static_cast<unsigned long long>(contentLength - start)) {
     debug("DeferredWriteStream::insert() -- Replacement range is out of bounds.");
     return;
   }
@@ -374,7 +374,7 @@ void DeferredWriteStream::removeBlock(offset_t start, size_t length)
     debug("DeferredWriteStream::removeBlock() -- Start position is out of bounds.");
     return;
   }
-  length = (std::min)(length, static_cast<size_t>(contentLength - start));
+  length = (std::min)(static_cast<unsigned long long>(length), static_cast<unsigned long long>(contentLength - start));
 
   d->replace(start, static_cast<offset_t>(length), ByteVector());
   d->position = d->contentLength();
