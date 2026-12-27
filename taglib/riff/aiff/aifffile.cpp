@@ -101,17 +101,18 @@ RIFF::AIFF::NativeTag *RIFF::AIFF::File::nativeTag() const
 
 PropertyMap RIFF::AIFF::File::properties() const
 {
-  return d->tag->properties();
+  return d->tag ? d->tag->properties() : PropertyMap();
 }
 
 void RIFF::AIFF::File::removeUnsupportedProperties(const StringList &unsupported)
 {
-  d->tag->removeUnsupportedProperties(unsupported);
+  if(d->tag)
+    d->tag->removeUnsupportedProperties(unsupported);
 }
 
 PropertyMap RIFF::AIFF::File::setProperties(const PropertyMap &properties)
 {
-  return d->tag->setProperties(properties);
+  return d->tag ? d->tag->setProperties(properties) : properties;
 }
 
 RIFF::AIFF::Properties *RIFF::AIFF::File::audioProperties() const
