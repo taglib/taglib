@@ -351,7 +351,7 @@ void FileStream::removeBlock(offset_t start, size_t length)
     debug("FileStream::removeBlock() -- Start position is out of bounds.");
     return;
   }
-  length = std::min(length, static_cast<size_t>(fileLength - start));
+  length = (std::min)(length, static_cast<size_t>(fileLength - start));
 
   unsigned int bufferLength = bufferSize();
 

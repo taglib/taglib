@@ -374,7 +374,7 @@ void DeferredWriteStream::removeBlock(offset_t start, size_t length)
     debug("DeferredWriteStream::removeBlock() -- Start position is out of bounds.");
     return;
   }
-  length = std::min(length, static_cast<size_t>(contentLength - start));
+  length = (std::min)(length, static_cast<size_t>(contentLength - start));
 
   d->replace(start, static_cast<offset_t>(length), ByteVector());
   d->position = d->contentLength();
