@@ -31,6 +31,7 @@
 #include "apetag.h"
 #include "id3v1tag.h"
 #include "wavpackfile.h"
+#include "tbytevectorstream.h"
 #include <cppunit/extensions/HelperMacros.h>
 #include "utils.h"
 
@@ -48,6 +49,7 @@ class TestWavPack : public CppUnit::TestFixture
   CPPUNIT_TEST(testFuzzedFile);
   CPPUNIT_TEST(testStripAndProperties);
   CPPUNIT_TEST(testRepeatedSave);
+  CPPUNIT_TEST(testOversizedAPETagSize);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -177,6 +179,35 @@ public:
       CPPUNIT_ASSERT(f.hasAPETag());
       CPPUNIT_ASSERT(f.hasID3v1Tag());
     }
+  }
+
+  void testOversizedAPETagSize()
+  {
+    // An APE footer whose tag size is larger than the file puts the APE tag
+    // before the start of the file. The location/size must be treated as
+    // absent, otherwise save() passes the oversized size to insert() as the
+    // replace length and the new tag is silently not written (the same
+    // guard MPC::File got in #1515; APE and MPEG::File have it too).
+    ByteVector data("wvpk", 4);
+    data.resize(64);
+    data.append(ByteVector::fromCString("APETAGEX"));
+    data.append(ByteVector::fromUInt(2000, false));
+    data.append(ByteVector::fromUInt(100000, false)); // tagSize >> file size
+    data.append(ByteVector::fromUInt(0, false));
+    data.append(ByteVector::fromUInt(0, false));
+    data.append(ByteVector(8, 0));
+
+    ByteVectorStream stream(data);
+    {
+      WavPack::File f(&stream);
+      CPPUNIT_ASSERT(!f.hasAPETag());
+      f.APETag(true)->setTitle("Hello");
+      CPPUNIT_ASSERT(f.save());
+    }
+    ByteVectorStream stream2(*stream.data());
+    WavPack::File f2(&stream2);
+    CPPUNIT_ASSERT(f2.hasAPETag());
+    CPPUNIT_ASSERT_EQUAL(String("Hello"), f2.APETag()->title());
   }
 
 };

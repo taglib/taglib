@@ -244,6 +244,11 @@ void WavPack::File::read(bool readProperties)
     d->tag.set(WavAPEIndex, new APE::Tag(this, d->APELocation));
     d->APESize = APETag()->footer()->completeTagSize();
     d->APELocation = d->APELocation + APE::Footer::size() - d->APESize;
+
+    if(d->APELocation < 0) {
+      d->APELocation = -1;
+      d->APESize = 0;
+    }
   }
 
   if(d->ID3v1Location < 0)
