@@ -23,7 +23,6 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
-#include "id3v2frameutils.h"
 #include "id3v2tag.h"
 
 #include <algorithm>
@@ -33,6 +32,7 @@
 #include "tdebug.h"
 #include "tfile.h"
 #include "tpropertymap.h"
+#include "id3v2frameutils.h"
 #include "id3v2header.h"
 #include "id3v2extendedheader.h"
 #include "id3v2footer.h"

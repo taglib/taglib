@@ -23,7 +23,6 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
-#include "id3v2frameutils.h"
 #include "tableofcontentsframe.h"
 
 #include <algorithm>
@@ -31,6 +30,7 @@
 
 #include "tpropertymap.h"
 #include "tdebug.h"
+#include "id3v2frameutils.h"
 #include "id3v2framefactory.h"
 #include "unknownframe.h"
 

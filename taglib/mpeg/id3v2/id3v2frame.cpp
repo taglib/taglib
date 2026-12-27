@@ -23,7 +23,6 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
-#include "id3v2frameutils.h"
 #include "id3v2frame.h"
 
 #include <array>
@@ -34,6 +33,7 @@
 #include "tstringlist.h"
 #include "tzlib.h"
 #include "tpropertymap.h"
+#include "id3v2frameutils.h"
 #include "id3v2tag.h"
 #include "id3v2synchdata.h"
 #include "frames/textidentificationframe.h"

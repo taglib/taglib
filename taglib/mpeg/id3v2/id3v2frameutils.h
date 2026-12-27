@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <cstdint>
 
+#ifndef DO_NOT_DOCUMENT  // tell Doxygen not to document this header
+
 namespace TagLib::ID3v2 {
 
   // Share limits across a tag and all nested frames. Independent parses on
@@ -72,5 +74,7 @@ namespace TagLib::ID3v2 {
     inline static thread_local unsigned int bytesRemaining = 0;
   };
 }
+
+#endif
 
 #endif
