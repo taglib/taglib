@@ -33,6 +33,7 @@
 #include "tstringlist.h"
 #include "tzlib.h"
 #include "tpropertymap.h"
+#include "id3v2frameutils.h"
 #include "id3v2tag.h"
 #include "id3v2synchdata.h"
 #include "frames/textidentificationframe.h"
@@ -319,11 +320,15 @@ ByteVector Frame::fieldData(const ByteVector &frameData) const
       return ByteVector();
     }
 
-    const ByteVector compressedData = frameData.mid(frameDataOffset);
+    const unsigned int extraSize = frameDataOffset - headerSize;
+    if(size() < extraSize)
+      return ByteVector();
+    const ByteVector compressedData = frameData.mid(frameDataOffset, size() - extraSize);
     const uint64_t maxOutputSizeForInput =
       static_cast<uint64_t>(compressedData.size()) * maxCompressedFrameRatio;
     if(frameDataLength > maxCompressedFrameOutputSize ||
-       frameDataLength > maxOutputSizeForInput) {
+       frameDataLength > maxOutputSizeForInput ||
+       !FrameParseScope::consumeDecompressedBytes(frameDataLength)) {
       debug("Compressed frame exceeds decompression limit");
       return ByteVector();
     }

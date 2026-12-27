@@ -30,6 +30,7 @@
 
 #include "tpropertymap.h"
 #include "tdebug.h"
+#include "id3v2frameutils.h"
 #include "id3v2framefactory.h"
 #include "unknownframe.h"
 
@@ -241,6 +242,7 @@ TableOfContentsFrame *TableOfContentsFrame::findTopLevel(const ID3v2::Tag *tag) 
 
 void TableOfContentsFrame::parseFields(const ByteVector &data)
 {
+  FrameParseScope parseScope(data.size());
   unsigned int size = data.size();
   if(size < 6) {
     debug("A CTOC frame must contain at least 6 bytes (1 byte element ID terminated by "

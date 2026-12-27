@@ -32,6 +32,7 @@
 #include "tdebug.h"
 #include "tfile.h"
 #include "tpropertymap.h"
+#include "id3v2frameutils.h"
 #include "id3v2header.h"
 #include "id3v2extendedheader.h"
 #include "id3v2footer.h"
@@ -914,6 +915,7 @@ void ID3v2::Tag::read()
 
 void ID3v2::Tag::parse(const ByteVector &origData)
 {
+  FrameParseScope parseScope(origData.size());
   ByteVector data = origData;
 
   if(d->header.unsynchronisation() && d->header.majorVersion() <= 3)

@@ -31,6 +31,7 @@
 #include "tutils.h"
 #include "tdebug.h"
 #include "tzlib.h"
+#include "id3v2frameutils.h"
 #include "id3v2synchdata.h"
 #include "id3v1genres.h"
 #include "frames/attachedpictureframe.h"
@@ -210,6 +211,12 @@ std::pair<Frame::Header *, bool> FrameFactory::prepareFrameHeader(
 Frame *FrameFactory::createFrame(const ByteVector &origData,
                                  const Header *tagHeader) const
 {
+  FrameParseScope parseScope(origData.size());
+  if(!FrameParseScope::consumeFrame()) {
+    debug("ID3v2: Maximum aggregate frame count exceeded");
+    return nullptr;
+  }
+
   ByteVector data = origData;
   auto [header, ok] = prepareFrameHeader(data, tagHeader);
   if(!ok) {
