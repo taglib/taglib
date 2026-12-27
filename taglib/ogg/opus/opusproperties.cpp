@@ -147,7 +147,13 @@ void Opus::Properties::read(File *file)
     const long long end   = last->absoluteGranularPosition();
 
     if(start >= 0 && end >= 0) {
-      if(const long long frameCount = end - start - preSkip; frameCount > 0) {
+      // Both granule positions are non-negative, so end - start cannot
+      // overflow, but subtracting the pre-skip from a very negative
+      // difference (a first page near LLONG_MAX and a last page near 0)
+      // underflows. Only compute the frame count once it is known to
+      // be positive.
+      if(end - start > preSkip) {
+        const long long frameCount = end - start - preSkip;
         const auto length = static_cast<double>(frameCount) * 1000.0 / 48000.0;
         offset_t fileLengthWithoutOverhead = file->length();
         // Ignore the two mandatory header packets, see "3. Packet Organization"

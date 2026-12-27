@@ -27,6 +27,7 @@
 #include <cstdio>
 
 #include "tbytevectorlist.h"
+#include "tbytevectorstream.h"
 #include "tag.h"
 #include "opusfile.h"
 #include "oggpageheader.h"
@@ -43,6 +44,7 @@ class TestOpus : public CppUnit::TestFixture
   CPPUNIT_TEST(testReadComments);
   CPPUNIT_TEST(testWriteComments);
   CPPUNIT_TEST(testSplitPackets);
+  CPPUNIT_TEST(testGranulePositionUnderflow);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -132,6 +134,48 @@ public:
       CPPUNIT_ASSERT(f.audioProperties());
       CPPUNIT_ASSERT_EQUAL(7737, f.audioProperties()->lengthInMilliseconds());
     }
+  }
+
+  void testGranulePositionUnderflow()
+  {
+    // A first page with a granule position near LLONG_MAX and a last page
+    // at 0 make end - start - preSkip underflow long long. The length and
+    // bitrate must stay at their defaults instead.
+    const auto page = [](long long granule, unsigned int sequence,
+                         const ByteVector &packet) {
+      ByteVector data("OggS\0\0", 6);
+      data.append(ByteVector::fromLongLong(granule, false));
+      data.append(ByteVector::fromUInt(1, false)); // stream serial number
+      data.append(ByteVector::fromUInt(sequence, false));
+      data.append(ByteVector(4, 0)); // checksum, not verified on read
+      data.append(static_cast<char>(1)); // one segment
+      data.append(static_cast<char>(packet.size()));
+      data.append(packet);
+      return data;
+    };
+
+    ByteVector head("OpusHead", 8);
+    head.append(static_cast<char>(1)); // version
+    head.append(static_cast<char>(1)); // channels
+    head.append(ByteVector::fromUShort(312, false)); // pre-skip
+    head.append(ByteVector::fromUInt(48000, false)); // input sample rate
+    head.append(ByteVector::fromShort(0, false)); // output gain
+    head.append(static_cast<char>(0)); // channel mapping family
+
+    ByteVector tags("OpusTags", 8);
+    tags.append(ByteVector::fromUInt(0, false)); // vendor length
+    tags.append(ByteVector::fromUInt(0, false)); // comment count
+
+    ByteVector data;
+    data.append(page(9223372036854775807LL, 0, head));
+    data.append(page(0, 1, tags));
+    data.append(page(0, 2, ByteVector(3, 0)));
+
+    ByteVectorStream stream(data);
+    Ogg::Opus::File f(&stream);
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->lengthInMilliseconds());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitrate());
   }
 
 };
