@@ -521,6 +521,10 @@ public:
   {
     MP4::File f(TEST_FILE_PATH_C("empty.aiff"));
     CPPUNIT_ASSERT(!f.isValid());
+    CPPUNIT_ASSERT(f.properties().isEmpty());
+    f.removeUnsupportedProperties(StringList("TITLE"));
+    const PropertyMap props({{"TITLE", StringList("Test")}});
+    CPPUNIT_ASSERT(props == f.setProperties(props));
   }
 
   // The user data list can be terminated by a 32-bit zero, see "User Data

@@ -99,17 +99,18 @@ MP4::Tag *MP4::File::tag() const
 
 PropertyMap MP4::File::properties() const
 {
-  return d->tag->properties();
+  return d->tag ? d->tag->properties() : PropertyMap();
 }
 
 void MP4::File::removeUnsupportedProperties(const StringList &properties)
 {
-  d->tag->removeUnsupportedProperties(properties);
+  if(d->tag)
+    d->tag->removeUnsupportedProperties(properties);
 }
 
 PropertyMap MP4::File::setProperties(const PropertyMap &properties)
 {
-  return d->tag->setProperties(properties);
+  return d->tag ? d->tag->setProperties(properties) : properties;
 }
 
 MP4::Properties *MP4::File::audioProperties() const
