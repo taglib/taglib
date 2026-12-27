@@ -62,6 +62,7 @@ class TestMPEG : public CppUnit::TestFixture
   CPPUNIT_TEST(testSaveID3v24);
   CPPUNIT_TEST(testSaveID3v23);
   CPPUNIT_TEST(testDuplicateID3v2);
+  CPPUNIT_TEST(testMultipleCommentsWithID3v1);
   CPPUNIT_TEST(testFuzzedFile);
   CPPUNIT_TEST(testFrameOffset);
   CPPUNIT_TEST(testStripAndProperties);
@@ -274,6 +275,23 @@ public:
 
     CPPUNIT_ASSERT(f.hasID3v2Tag());
     CPPUNIT_ASSERT_EQUAL(44100, f.audioProperties()->sampleRate());
+  }
+
+  void testMultipleCommentsWithID3v1()
+  {
+    ScopedFileCopy copy("xing", ".mp3");
+    const StringList comments = StringList("first").append("second");
+    for(int i = 0; i < 2; ++i) {
+      MPEG::File f(copy.fileName().c_str());
+      f.ID3v1Tag(true)->setComment("first");
+      PropertyMap properties;
+      properties["COMMENT"] = comments;
+      f.setProperties(properties);
+      f.save();
+      CPPUNIT_ASSERT_EQUAL(comments, f.properties()["COMMENT"]);
+    }
+    MPEG::File f(copy.fileName().c_str());
+    CPPUNIT_ASSERT_EQUAL(comments, f.properties()["COMMENT"]);
   }
 
   void testFuzzedFile()

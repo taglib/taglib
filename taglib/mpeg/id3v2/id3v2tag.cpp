@@ -131,6 +131,19 @@ namespace
     return std::none_of(data.begin() + offset, data.begin() + offset + idSize,
       [](auto c) { return (c < 'A' || c > 'Z') && (c < '0' || c > '9'); });
   }
+
+  // Returns the TXXX frame which contains the comment. It is written by
+  // setProperties() if there are multiple comments and by other software, for
+  // example FFmpeg.
+  UserTextIdentificationFrame *findUserTextComment(const FrameList &frames)
+  {
+    for(const auto &frame : frames) {
+      auto f = dynamic_cast<UserTextIdentificationFrame *>(frame);
+      if(f && f->description().upper() == "COMMENT")
+        return f;
+    }
+    return nullptr;
+  }
 }  // namespace
 
 class ID3v2::Tag::TagPrivate
@@ -218,16 +231,19 @@ String ID3v2::Tag::comment() const
 {
   const FrameList &comments = d->frameListMap["COMM"];
 
-  if(comments.isEmpty())
-    return String();
-
   for(const auto &commFrame : comments) {
     auto frame = dynamic_cast<CommentsFrame *>(commFrame);
     if(frame && frame->description().isEmpty())
       return commFrame->toString();
   }
 
-  return comments.front()->toString();
+  if(auto frame = findUserTextComment(d->frameListMap["TXXX"])) {
+    StringList values = frame->fieldList();
+    values.erase(values.begin());
+    return joinTagValues(values);
+  }
+
+  return comments.isEmpty() ? String() : comments.front()->toString();
 }
 
 String ID3v2::Tag::genre() const
@@ -301,6 +317,12 @@ void ID3v2::Tag::setAlbum(const String &s)
 
 void ID3v2::Tag::setComment(const String &s)
 {
+  bool userTextRemoved = false;
+  while(auto frame = findUserTextComment(d->frameListMap["TXXX"])) {
+    removeFrame(frame);
+    userTextRemoved = true;
+  }
+
   if(s.isEmpty()) {
     removeFrames("COMM");
     return;
@@ -315,8 +337,12 @@ void ID3v2::Tag::setComment(const String &s)
       }
     }
 
-    comments.front()->setText(s);
-    return;
+    // The first comment is not the one returned by comment() if there was
+    // a TXXX frame.
+    if(!userTextRemoved) {
+      comments.front()->setText(s);
+      return;
+    }
   }
 
   auto f = new CommentsFrame(d->factory->defaultTextEncoding());

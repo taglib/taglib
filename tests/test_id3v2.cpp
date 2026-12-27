@@ -135,6 +135,7 @@ class TestID3v2 : public CppUnit::TestFixture
   CPPUNIT_TEST(testPropertyGrouping);
   CPPUNIT_TEST(testSetPropertiesKeepsSpreadFrames);
   CPPUNIT_TEST(testSetPropertiesUpdatesFrameInPlace);
+  CPPUNIT_TEST(testCommentInUserTextFrame);
   CPPUNIT_TEST(testDeleteFrame);
   CPPUNIT_TEST(testSaveAndStripID3v1ShouldNotAddFrameFromID3v1ToId3v2);
   CPPUNIT_TEST(testParseChapterFrame);
@@ -1407,6 +1408,49 @@ public:
     CPPUNIT_ASSERT_EQUAL(String("Grouping"), parsedFrameGrp1->toString());
 
     tag.addFrame(parsedFrameGrp1);
+  }
+
+  void testCommentInUserTextFrame()
+  {
+    {
+      // FFmpeg writes the comment to a TXXX frame.
+      ID3v2::Tag tag;
+      tag.addFrame(new ID3v2::UserTextIdentificationFrame("comment", StringList("hello")));
+      CPPUNIT_ASSERT_EQUAL(String("hello"), tag.comment());
+
+      tag.setComment("changed");
+      CPPUNIT_ASSERT_EQUAL(String("changed"), tag.comment());
+      CPPUNIT_ASSERT_EQUAL(StringList("changed"), tag.properties()["COMMENT"]);
+      CPPUNIT_ASSERT(tag.frameList("TXXX").isEmpty());
+      CPPUNIT_ASSERT_EQUAL(1u, tag.frameList("COMM").size());
+    }
+    {
+      ID3v2::Tag tag;
+      PropertyMap properties;
+      properties["COMMENT"] = StringList("first").append("second");
+      tag.setProperties(properties);
+      CPPUNIT_ASSERT_EQUAL(String("first / second"), tag.comment());
+
+      tag.setComment("");
+      CPPUNIT_ASSERT_EQUAL(String(), tag.comment());
+      CPPUNIT_ASSERT(tag.isEmpty());
+    }
+    {
+      // Comments with a description are neither returned nor changed.
+      ID3v2::Tag tag;
+      auto frame = new ID3v2::CommentsFrame;
+      frame->setDescription("iTunNORM");
+      frame->setText("00002C3B");
+      tag.addFrame(frame);
+      tag.addFrame(new ID3v2::UserTextIdentificationFrame("mood", StringList("calm")));
+      tag.addFrame(new ID3v2::UserTextIdentificationFrame("comment", StringList("hello")));
+      CPPUNIT_ASSERT_EQUAL(String("hello"), tag.comment());
+
+      tag.setComment("changed");
+      CPPUNIT_ASSERT_EQUAL(String("changed"), tag.comment());
+      CPPUNIT_ASSERT_EQUAL(String("00002C3B"), frame->toString());
+      CPPUNIT_ASSERT_EQUAL(StringList("calm"), tag.properties()["MOOD"]);
+    }
   }
 
   void testSetPropertiesKeepsSpreadFrames()
