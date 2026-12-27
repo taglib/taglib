@@ -23,9 +23,9 @@
  *   http://www.mozilla.org/MPL/                                           *
  ***************************************************************************/
 
-#include <limits>
-
 #include "matroskaproperties.h"
+
+#include <limits>
 
 #include "matroskafile.h"
 
