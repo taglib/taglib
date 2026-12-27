@@ -345,6 +345,7 @@ class TestWAV : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestWAV);
   CPPUNIT_TEST(testPCMProperties);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testALAWProperties);
   CPPUNIT_TEST(testFloatProperties);
   CPPUNIT_TEST(testFloatWithoutFactChunkProperties);
@@ -466,6 +467,20 @@ public:
     CPPUNIT_ASSERT_EQUAL(64, f.audioProperties()->bitsPerSample());
     CPPUNIT_ASSERT_EQUAL(4281U, f.audioProperties()->sampleFrames());
     CPPUNIT_ASSERT_EQUAL(3, f.audioProperties()->format());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the 'fmt ' chunk must not wrap to a
+    // negative int sample rate.
+    ByteVector wavData = PlainFile(TEST_FILE_PATH_C("empty.wav")).readAll();
+    CPPUNIT_ASSERT_EQUAL(ByteVector("fmt "), wavData.mid(12, 4));
+    for(int offset = 24; offset < 28; ++offset)
+      wavData[offset] = static_cast<char>(0xff);
+    ByteVectorStream wavStream(wavData);
+    RIFF::WAV::File f(&wavStream);
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testZeroSizeDataChunk()
