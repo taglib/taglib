@@ -76,6 +76,7 @@ class TestFLAC : public CppUnit::TestFixture
   CPPUNIT_TEST(testWriteEmptyClearsiXMLAndBEXT);
   CPPUNIT_TEST(testHasiXMLAndBEXTReflectFileState);
   CPPUNIT_TEST(testRoundTripPreservesUnknownApplicationBlock);
+  CPPUNIT_TEST(testSaveWithTruncatedPictureSize);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -402,6 +403,37 @@ public:
     CPPUNIT_ASSERT_EQUAL(
       ByteVector("\xcf\xe3\xd9\xda\xba\xde\xab\x2c\xbf\x2c\xa2\x35\x27\x4b\x7f\x76"),
       f.audioProperties()->signature());
+  }
+
+  void testSaveWithTruncatedPictureSize()
+  {
+    // Some programs wrote pictures of more than 16 MB with only the lower
+    // 24 bits of their size in the block header.
+    ByteVector picture = ByteVector::fromUInt(FLAC::Picture::FrontCover);
+    picture.append(ByteVector::fromUInt(9));
+    picture.append("image/png");
+    picture.append(ByteVector(20, '\0'));
+    picture.append(ByteVector::fromUInt(0x1000008));
+    const unsigned int truncatedSize = picture.size() + 8;
+    // What follows there looks like an empty padding block, the last one.
+    picture.append(ByteVector(8, '\x55'));
+    picture.append(ByteVector("\x81\0\0\0", 4));
+    picture.append(ByteVector(0x1000000 - 4, '\x55'));
+    ByteVector header = ByteVector::fromUInt(truncatedSize);
+    header[0] = FLAC::MetadataBlock::Picture;
+
+    PlainFile file(TEST_FILE_PATH_C("no-tags.flac"));
+    ByteVector data = file.readBlock(static_cast<size_t>(file.length()));
+    // Behind "fLaC" and the STREAMINFO block
+    const ByteVector audio = data.mid(42);
+    data = data.mid(0, 42) + header + picture + audio;
+
+    ByteVectorStream stream(data);
+    FLAC::File f(&stream);
+    CPPUNIT_ASSERT(f.isValid());
+    f.xiphComment(true)->setTitle("Title");
+    CPPUNIT_ASSERT(!f.save());
+    CPPUNIT_ASSERT(data == *stream.data());
   }
 
   void testZeroSizedPadding1()
