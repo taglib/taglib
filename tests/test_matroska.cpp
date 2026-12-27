@@ -219,6 +219,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testPropertiesMka);
   CPPUNIT_TEST(testPropertiesMkv);
   CPPUNIT_TEST(testPropertiesWebm);
+  CPPUNIT_TEST(testBitrateOverflow);
   CPPUNIT_TEST(testPropertiesAudioDefaults);
   CPPUNIT_TEST(testSimpleTagsAndAttachments);
   CPPUNIT_TEST(testAddRemoveTagsAttachments);
@@ -290,6 +291,27 @@ public:
 
     Matroska::File noProps(TEST_FILE_PATH_C("no-tags.webm"), false);
     CPPUNIT_ASSERT(!noProps.audioProperties());
+  }
+
+  void testBitrateOverflow()
+  {
+    // no-tags.webm has a duration of one millisecond. Extended to
+    // 300,000,000 bytes, its bitrate is 2,400,000,000 kbit/s, which does
+    // not fit the int bitrate() returns and used to wrap to a negative
+    // value. It must be reported as unknown instead. The extension is a
+    // single byte at the end, so the copy stays sparse where supported.
+    ScopedFileCopy copy("no-tags", ".webm");
+    {
+      std::FILE *file = std::fopen(copy.fileName().c_str(), "r+b");
+      CPPUNIT_ASSERT(file);
+      CPPUNIT_ASSERT_EQUAL(0, std::fseek(file, 299999999L, SEEK_SET));
+      CPPUNIT_ASSERT_EQUAL(0, std::fputc(0, file));
+      CPPUNIT_ASSERT_EQUAL(0, std::fclose(file));
+    }
+    Matroska::File f(copy.fileName().c_str());
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(1, f.audioProperties()->lengthInMilliseconds());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitrate());
   }
 
   void testPropertiesAudioDefaults()
