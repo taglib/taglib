@@ -131,15 +131,15 @@ namespace
   size_t readFile(FileHandle file, ByteVector &buffer)
   {
     if(buffer.isEmpty())
-    return 0;
-  return fread(buffer.data(), sizeof(char), buffer.size(), file);
+      return 0;
+    return fread(buffer.data(), sizeof(char), buffer.size(), file);
   }
 
   size_t writeFile(FileHandle file, const ByteVector &buffer)
   {
     if(buffer.isEmpty())
-    return 0;
-  return fwrite(buffer.data(), sizeof(char), buffer.size(), file);
+      return 0;
+    return fwrite(buffer.data(), sizeof(char), buffer.size(), file);
   }
 
 #endif  // _WIN32
