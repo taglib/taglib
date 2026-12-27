@@ -25,6 +25,8 @@
 
 #include <string>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 
 #include "tstringlist.h"
 #include "tbytevectorlist.h"
@@ -41,6 +43,7 @@ class TestASF : public CppUnit::TestFixture
 {
   CPPUNIT_TEST_SUITE(TestASF);
   CPPUNIT_TEST(testAudioProperties);
+  CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testLosslessProperties);
   CPPUNIT_TEST(testRead);
   CPPUNIT_TEST(testSaveMultipleValues);
@@ -76,6 +79,33 @@ public:
     CPPUNIT_ASSERT_EQUAL(String("Windows Media Audio 9.1"), f.audioProperties()->codecName());
     CPPUNIT_ASSERT_EQUAL(String("64 kbps, 48 kHz, stereo 2-pass CBR"), f.audioProperties()->codecDescription());
     CPPUNIT_ASSERT_EQUAL(false, f.audioProperties()->isEncrypted());
+  }
+
+  void testOutOfRangeSampleRate()
+  {
+    // A sample rate above INT_MAX in the stream properties object must not
+    // wrap to a negative int sample rate.
+    ScopedFileCopy copy("silence-1", ".wma");
+    {
+      std::fstream file(copy.fileName().c_str(),
+                        std::ios::in | std::ios::out | std::ios::binary);
+      CPPUNIT_ASSERT(file.is_open());
+      // Stream Properties Object GUID, followed by the object size and
+      // 58 bytes of stream properties data before the sample rate.
+      const char guid[] = "\x91\x07\xdc\xb7\xb7\xa9\xcf\x11"
+                          "\x8e\xe6\x00\xc0\x0c\x20\x53\x65";
+      string contents((std::istreambuf_iterator<char>(file)),
+                      std::istreambuf_iterator<char>());
+      const string::size_type pos = contents.find(string(guid, sizeof(guid) - 1));
+      CPPUNIT_ASSERT(pos != string::npos);
+      file.clear();
+      file.seekp(static_cast<std::streamoff>(pos + 24 + 58));
+      const char sampleRate[] = "\xff\xff\xff\xff";
+      file.write(sampleRate, sizeof(sampleRate) - 1);
+    }
+    ASF::File f(copy.fileName().c_str());
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
   }
 
   void testLosslessProperties()

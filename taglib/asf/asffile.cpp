@@ -264,7 +264,11 @@ void ASF::File::FilePrivate::StreamPropertiesObject::parse(ASF::File *file, long
 
   file->d->properties->setCodec(data.toUShort(54, false));
   file->d->properties->setChannels(data.toUShort(56, false));
-  file->d->properties->setSampleRate(data.toUInt(58, false));
+  // The sample rate is read from the file as an unsigned int, so a value
+  // above INT_MAX would wrap to a negative int sample rate.
+  const unsigned int sampleRate = data.toUInt(58, false);
+  if(sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+    file->d->properties->setSampleRate(static_cast<int>(sampleRate));
   file->d->properties->setBitrate(static_cast<int>(data.toUInt(62, false) * 8.0 / 1000.0 + 0.5));
   file->d->properties->setBitsPerSample(data.toUShort(68, false));
 }
