@@ -1290,9 +1290,13 @@ public:
     CPPUNIT_ASSERT(stream.data()->find("session_id") >= 0);
     CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
     const ByteVector saved = *stream.data();
+    // A field which cannot be stored lets the save fail without writing.
+    f.tag()->setTitle("Another title");
     f.tag()->setItem("stik", MP4::Item(static_cast<unsigned char>(1)));
-    CPPUNIT_ASSERT(f.save());
+    CPPUNIT_ASSERT(!f.save());
+    CPPUNIT_ASSERT(!f.save());
     CPPUNIT_ASSERT_EQUAL(saved, *stream.data());
+    f.tag()->removeItem("stik");
     f.tag()->setComment("Recorded meeting");
     f.tag()->setGenre("Speech");
     f.tag()->setYear(2026);

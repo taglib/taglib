@@ -395,15 +395,18 @@ MP4::Tag::saveKeyed()
   Map<String, ByteVector> changes;
   ByteVector extraKeys;
   for(const auto &[name, item] : original) {
-    if(!d->items.contains(name) && !keyForItemName(d->factory, name).isEmpty())
-      changes[name] = ByteVector();
+    if(d->items.contains(name))
+      continue;
+    if(keyForItemName(d->factory, name).isEmpty())
+      return false;
+    changes[name] = ByteVector();
   }
   for(const auto &[name, item] : std::as_const(d->items)) {
     if(original.contains(name) && original.value(name) == item)
       continue;
     const auto key = keyForItemName(d->factory, name);
     if(key.isEmpty())
-      continue;
+      return false;
     const auto rendered = renderKeyedItem(d->factory, name, item);
     if(!rendered)
       return false;

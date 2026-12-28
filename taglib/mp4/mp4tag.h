@@ -51,8 +51,8 @@ namespace TagLib {
         Tag &operator=(const Tag &) = delete;
         /*!
          * Saves the tag. QuickTime keyed metadata supports text fields, artwork and
-         * the fields which can be represented as properties. Edits to unsupported
-         * fields are skipped.
+         * the fields which can be represented as properties. If any other field was
+         * edited, nothing is written and \c false is returned.
          */
         bool save();
 
