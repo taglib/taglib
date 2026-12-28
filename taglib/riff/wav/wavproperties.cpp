@@ -160,13 +160,13 @@ void RIFF::WAV::Properties::read(File *file)
     return;
   }
 
-  d->channels      = data.toShort(2, false);
+  d->channels      = data.toUShort(2, false);
   // The sample rate is read from the file as an unsigned int, so a value
   // above INT_MAX would wrap to a negative int sample rate.
   if(const unsigned int sampleRate = data.toUInt(4, false);
      sampleRate <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
     d->sampleRate = static_cast<int>(sampleRate);
-  d->bitsPerSample = data.toShort(14, false);
+  d->bitsPerSample = data.toUShort(14, false);
 
   if(d->format != FORMAT_PCM && (d->format != FORMAT_IEEE_FLOAT || totalSamples != 0))
     d->sampleFrames = totalSamples;

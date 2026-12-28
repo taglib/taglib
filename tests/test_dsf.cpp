@@ -127,6 +127,11 @@ public:
     CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->lengthInMilliseconds());
     CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->lengthInSeconds());
     CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitrate());
+    // The channel count, sampling frequency and bit depth are likewise
+    // outside int and must not be reported as negative values.
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->channels());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitsPerSample());
   }
 
 };

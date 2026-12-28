@@ -133,10 +133,10 @@ void TrueAudio::Properties::read(const ByteVector &data, offset_t streamLength)
     // Skip the audio format
     pos += 2;
 
-    d->channels = data.toShort(pos, false);
+    d->channels = data.toUShort(pos, false);
     pos += 2;
 
-    d->bitsPerSample = data.toShort(pos, false);
+    d->bitsPerSample = data.toUShort(pos, false);
     pos += 2;
 
     // The sample rate is read from the file as an unsigned int, so a value

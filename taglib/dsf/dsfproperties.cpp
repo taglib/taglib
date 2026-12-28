@@ -63,44 +63,57 @@ DSF::Properties::Properties(const ByteVector &data, ReadStyle style) :
 
 DSF::Properties::~Properties() = default;
 
+namespace
+{
+  // The fmt chunk fields are unsigned 32 bit values read from the file, but
+  // the accessors return int, so a value above INT_MAX would wrap to a
+  // negative sample rate, channel count or bit depth. Report such a value
+  // as unknown instead, as the length and bitrate already do.
+  int toInt(unsigned int value)
+  {
+    return value <= static_cast<unsigned int>(std::numeric_limits<int>::max())
+      ? static_cast<int>(value) : 0;
+  }
+}
+
 int DSF::Properties::lengthInMilliseconds() const
 {
-  return d->length;
+  return toInt(d->length);
 }
 
 int DSF::Properties::bitrate() const
 {
-  return d->bitrate;
+  return toInt(d->bitrate);
 }
 
 int DSF::Properties::sampleRate() const
 {
-  return d->samplingFrequency;
+  return toInt(d->samplingFrequency);
 }
 
 int DSF::Properties::channels() const
 {
-  return d->channelNum;
+  return toInt(d->channelNum);
 }
 
 int DSF::Properties::formatVersion() const
 {
-  return d->formatVersion;
+  return toInt(d->formatVersion);
 }
 
 int DSF::Properties::formatID() const
 {
-  return d->formatID;
+  return toInt(d->formatID);
 }
 
 int DSF::Properties::channelType() const
 {
-  return d->channelType;
+  return toInt(d->channelType);
 }
 
 int DSF::Properties::bitsPerSample() const
 {
-  return d->bitsPerSample;
+  return toInt(d->bitsPerSample);
 }
 
 long long DSF::Properties::sampleCount() const
@@ -110,7 +123,7 @@ long long DSF::Properties::sampleCount() const
 
 int DSF::Properties::blockSizePerChannel() const
 {
-  return d->blockSizePerChannel;
+  return toInt(d->blockSizePerChannel);
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -30,6 +30,7 @@
 #include "wavpackproperties.h"
 
 #include <cstdint>
+#include <algorithm>
 #include <array>
 #include <limits>
 
@@ -286,8 +287,17 @@ void WavPack::Properties::read(File *file, offset_t streamLength)
       if(!smplRate)
         smplRate = static_cast<unsigned int>(getNonStandardRate(block));
 
-      if(smplRate && (flags & DSD_FLAG))
-        smplRate <<= getDsdRateShifter(block);
+      if(smplRate && (flags & DSD_FLAG)) {
+        // The rate shifter is read from the file and can be up to 31, so
+        // shifting the 32 bit sample rate by it can wrap around and report
+        // a negative or otherwise wrong sample rate. Shift in 64 bits and
+        // report a rate that does not fit int as unknown.
+        const auto shiftedRate = static_cast<unsigned long long>(smplRate) <<
+          getDsdRateShifter(block);
+        smplRate = shiftedRate <=
+            static_cast<unsigned long long>(std::numeric_limits<int>::max())
+          ? static_cast<unsigned int>(shiftedRate) : 0;
+      }
     }
 
     if(flags & INITIAL_BLOCK) {
@@ -295,7 +305,10 @@ void WavPack::Properties::read(File *file, offset_t streamLength)
       if(d->version < MIN_STREAM_VERS || d->version > MAX_STREAM_VERS)
         break;
 
-      d->bitsPerSample = static_cast<int>(((flags & BYTES_STORED) + 1) * 8 - ((flags & SHIFT_MASK) >> SHIFT_LSB));
+      // The shift amount is read from the file and can exceed the number of
+      // bits stored, which would report a negative bit depth.
+      d->bitsPerSample = std::max(0, static_cast<int>(
+        ((flags & BYTES_STORED) + 1) * 8 - ((flags & SHIFT_MASK) >> SHIFT_LSB)));
       d->sampleRate    = static_cast<int>(smplRate);
       d->lossless      = !(flags & HYBRID_FLAG);
       d->dsd           = (flags & DSD_FLAG) != 0;

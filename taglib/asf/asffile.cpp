@@ -244,7 +244,9 @@ void ASF::File::FilePrivate::FilePropertiesObject::parse(ASF::File *file, long l
   const double milliseconds =
     static_cast<double>(duration) / 10000.0 - static_cast<double>(preroll) + 0.5;
 
-  if(milliseconds > static_cast<double>(std::numeric_limits<int>::min()) &&
+  // A preroll larger than the duration would otherwise report a negative
+  // length; report an unknown length instead.
+  if(milliseconds >= 0.0 &&
      milliseconds < static_cast<double>(std::numeric_limits<int>::max()))
     file->d->properties->setLengthInMilliseconds(static_cast<int>(milliseconds));
 }

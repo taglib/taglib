@@ -26,6 +26,7 @@
 #include "dsdifffile.h"
 
 #include <array>
+#include <limits>
 #include <memory>
 
 #include "tbytevector.h"
@@ -904,9 +905,18 @@ void DSDIFF::File::read(bool readProperties, Properties::ReadStyle propertiesSty
         lengthDSDSamplesTimeChannels /= channels;
     }
     int bitrate = 0;
-    if(lengthDSDSamplesTimeChannels > 0)
-      bitrate = static_cast<int>(
-        audioDataSizeinBytes * 8 * sampleRate / lengthDSDSamplesTimeChannels / 1000);
+    if(lengthDSDSamplesTimeChannels > 0) {
+      // The sample rate and the chunk sizes are read from the file, so the
+      // product can overflow 64 bits and the quotient can land outside int,
+      // which would report a wrapped or negative bitrate. Compute it in
+      // long double and report an unknown bitrate instead.
+      const long double bitrateValue =
+        static_cast<long double>(audioDataSizeinBytes) * 8.0L * sampleRate /
+        static_cast<long double>(lengthDSDSamplesTimeChannels) / 1000.0L;
+      if(bitrateValue >= 0.0L &&
+         bitrateValue <= static_cast<long double>(std::numeric_limits<int>::max()))
+        bitrate = static_cast<int>(bitrateValue);
+    }
 
     d->properties = std::make_unique<Properties>(sampleRate, channels,
       lengthDSDSamplesTimeChannels, bitrate, propertiesStyle);
