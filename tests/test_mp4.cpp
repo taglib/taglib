@@ -164,6 +164,8 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testKeyedMetadata);
   CPPUNIT_TEST(testKeyedMetadataSave);
   CPPUNIT_TEST(testKeyedMetadataAdd);
+  CPPUNIT_TEST(testKeyedMetadataFields);
+  CPPUNIT_TEST(testKeyedMetadataDate);
   CPPUNIT_TEST(testItemFactory);
   CPPUNIT_TEST(testNonPrintableAtom);
   CPPUNIT_TEST(testChapterListWrite);
@@ -1288,7 +1290,7 @@ public:
     CPPUNIT_ASSERT(stream.data()->find("session_id") >= 0);
     CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
     const ByteVector saved = *stream.data();
-    f.tag()->setTrack(7);
+    f.tag()->setItem("stik", MP4::Item(static_cast<unsigned char>(1)));
     CPPUNIT_ASSERT(f.save());
     CPPUNIT_ASSERT_EQUAL(saved, *stream.data());
     f.tag()->setComment("Recorded meeting");
@@ -1319,6 +1321,72 @@ public:
     CPPUNIT_ASSERT_EQUAL(String("Another title"), reopened.tag()->title());
     CPPUNIT_ASSERT(stream.data()->find("mdtaother") >= 0);
     CPPUNIT_ASSERT(stream.data()->find("Support calls") >= 0);
+  }
+
+  void testKeyedMetadataFields()
+  {
+    const ByteVector image("\xff\xd8\xff\xe0 image");
+    MP4::CoverArtList covers;
+    covers.append(MP4::CoverArt(MP4::CoverArt::JPEG, image));
+
+    ByteVectorStream stream(PlainFile(TEST_FILE_PATH_C("keyed.m4a")).readAll());
+    {
+      MP4::File f(&stream);
+      f.tag()->setItem("rate", MP4::Item(80));
+      f.tag()->setItem("tmpo", MP4::Item(120));
+      f.tag()->setItem("trkn", MP4::Item(3, 12));
+      f.tag()->setItem("aART", StringList("Album artist"));
+      f.tag()->setItem("----:com.apple.iTunes:ISRC", StringList("USXXX2600001"));
+      f.tag()->setItem("covr", covers);
+      CPPUNIT_ASSERT(f.save());
+    }
+    for(const auto &key : {"mdtarate", "mdtabpm", "mdtatrack", "mdtaalbum_artist",
+                           "mdtacom.apple.iTunes:ISRC",
+                           "mdtacom.apple.quicktime.artwork"})
+      CPPUNIT_ASSERT(stream.data()->find(key) >= 0);
+    {
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT_EQUAL(StringList("80"), f.tag()->item("rate").toStringList());
+      CPPUNIT_ASSERT_EQUAL(120, f.tag()->item("tmpo").toInt());
+      CPPUNIT_ASSERT_EQUAL(3, f.tag()->item("trkn").toIntPair().first);
+      CPPUNIT_ASSERT_EQUAL(12, f.tag()->item("trkn").toIntPair().second);
+      CPPUNIT_ASSERT_EQUAL(StringList("Album artist"), f.properties()["ALBUMARTIST"]);
+      CPPUNIT_ASSERT_EQUAL(StringList("USXXX2600001"), f.properties()["ISRC"]);
+      const auto pictures = f.tag()->item("covr").toCoverArtList();
+      CPPUNIT_ASSERT_EQUAL(1U, pictures.size());
+      CPPUNIT_ASSERT_EQUAL(MP4::CoverArt::JPEG, pictures.front().format());
+      CPPUNIT_ASSERT_EQUAL(image, pictures.front().data());
+
+      for(const auto &name : {"rate", "tmpo", "trkn", "aART",
+                              "----:com.apple.iTunes:ISRC", "covr"})
+        f.tag()->removeItem(name);
+      CPPUNIT_ASSERT(f.save());
+    }
+    MP4::File f(&stream);
+    CPPUNIT_ASSERT_EQUAL(4U, f.tag()->itemMap().size());
+    CPPUNIT_ASSERT_EQUAL(String("Call 17"), f.tag()->title());
+    CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
+  }
+
+  void testKeyedMetadataDate()
+  {
+    // FFmpeg writes the year as "date". The next key is made longer to keep
+    // the size of the table.
+    auto original = PlainFile(TEST_FILE_PATH_C("keyed.m4a")).readAll();
+    original.replace(ByteVector("\x0dmdtaalbum\0\0\0\x12mdtasession_id", 28),
+                     ByteVector("\x0cmdtadate\0\0\0\x13mdtasession__id", 28));
+    original.replace("Support calls", "2019-01-02T03");
+    ByteVectorStream stream(original);
+    {
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT_EQUAL(StringList("2019-01-02T03"), f.properties()["DATE"]);
+      f.tag()->setYear(2026);
+      CPPUNIT_ASSERT(f.save());
+    }
+    MP4::File f(&stream);
+    CPPUNIT_ASSERT_EQUAL(2026U, f.tag()->year());
+    CPPUNIT_ASSERT(stream.data()->find("2019") < 0);
+    CPPUNIT_ASSERT(stream.data()->find("creationdate") < 0);
   }
 
   void testNonFullMetaAtom()
