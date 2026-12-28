@@ -81,7 +81,7 @@ namespace {
       file->seek(pos);
       const ByteVector header = file->readBlock(8);
       const auto size = header.toUInt();
-      if(size < 8 || size > end - pos)
+      if(size < 8 || static_cast<offset_t>(size) > end - pos)
         break;
       if(header.mid(4, 4) == "mdta" && size - 8 < sizeof("com.apple.quicktime.creationdate")) {
         const auto name = file->readBlock(size - 8);
@@ -280,11 +280,12 @@ MP4::Tag::saveKeyed()
       missing.erase(name);
     }
     else {
-      if(child->length() > std::numeric_limits<unsigned int>::max() - ilst.size())
+      if(static_cast<unsigned long long>(child->length()) >
+         static_cast<unsigned long long>(std::numeric_limits<unsigned int>::max() - ilst.size()))
         return false;
       d->file->seek(child->offset());
       const auto bytes = d->file->readBlock(child->length());
-      if(bytes.size() != child->length())
+      if(static_cast<offset_t>(bytes.size()) != child->length())
         return false;
       ilst.append(bytes);
     }
@@ -297,11 +298,12 @@ MP4::Tag::saveKeyed()
   if(!extraKeys.isEmpty()) {
     const auto keys = d->atoms->path("moov", "udta", "meta", "keys");
     const auto length = keys.back()->length();
-    if(length < 16 || length > std::numeric_limits<unsigned int>::max() - extraKeys.size())
+    if(length < 16 || static_cast<unsigned long long>(length) >
+       static_cast<unsigned long long>(std::numeric_limits<unsigned int>::max() - extraKeys.size()))
       return false;
     d->file->seek(keys.back()->offset() + 8);
     const auto payload = d->file->readBlock(length - 8);
-    if(payload.size() != length - 8)
+    if(static_cast<offset_t>(payload.size()) != length - 8)
       return false;
     saveExisting(renderAtom("keys", payload.mid(0, 4) + ByteVector::fromUInt(*count) +
                             payload.mid(8) + extraKeys), keys);

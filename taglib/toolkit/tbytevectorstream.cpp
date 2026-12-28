@@ -85,7 +85,7 @@ void ByteVectorStream::writeBlock(const ByteVector &data)
     debug("ByteVectorStream::writeBlock() -- position is out of bounds");
     return;
   }
-  if(d->position + size > length()) {
+  if(d->position + static_cast<offset_t>(size) > length()) {
     truncate(d->position + size);
   }
   memcpy(d->data.data() + d->position, data.data(), size);
