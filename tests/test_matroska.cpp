@@ -242,6 +242,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testSegmentTitleWithoutAudioProperties);
   CPPUNIT_TEST(testElementSizeLength);
   CPPUNIT_TEST(testSaveElementSizeAtLengthLimit);
+  CPPUNIT_TEST(testRemoveElementBeforeCues);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -2121,6 +2122,91 @@ public:
         CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
         CPPUNIT_ASSERT_EQUAL(444, f.audioProperties()->lengthInMilliseconds());
       }
+    }
+  }
+
+  void testRemoveElementBeforeCues()
+  {
+    const auto element = [](const ByteVector &id, const ByteVector &data) {
+      return id + ByteVector::fromUShort(
+        static_cast<unsigned short>(0x4000 | data.size())) + data;
+    };
+    const auto cuesWithPosition = [](const ByteVector &position) {
+      const ByteVector cueTrack("\xF7\x81\x01", 3);
+      const ByteVector cueTime("\xB3\x81\x00", 3);
+      const ByteVector positions = cueTrack + '\xF1' +
+        static_cast<char>(0x80 | position.size()) + position;
+      const ByteVector point = cueTime + '\xB7' +
+        static_cast<char>(0x80 | positions.size()) + positions;
+      const ByteVector cuePoint = ByteVector(1, '\xBB') +
+        static_cast<char>(0x80 | point.size()) + point;
+      return ByteVector("\x1C\x53\xBB\x6B") +
+        static_cast<char>(0x80 | cuePoint.size()) + cuePoint;
+    };
+    const auto attachments = [&](unsigned int size) {
+      return element("\x19\x41\xA4\x69",
+        element("\x61\xA7",
+          element("\x46\x6E", "a.bin") +
+          element("\x46\x60", "application/octet-stream") +
+          element("\x46\x5C", ByteVector(size, 'a'))));
+    };
+    const ByteVector header("\x1A\x45\xDF\xA3\x80", 5);
+    const ByteVector segmentId("\x18\x53\x80\x67");
+    const ByteVector info = element("\x15\x49\xA9\x66",
+      element(ByteVector("\x2A\xD7\xB1", 3), ByteVector("\x0F\x42\x40", 3)));
+    const ByteVector cluster("\x1F\x43\xB6\x75\x83\xE7\x81\x00", 8);
+    const unsigned int cuesSize = cuesWithPosition(ByteVector(1, '\0')).size();
+
+    {
+      // Without the attachment, the position of the cluster fits in one byte
+      // instead of two, so the cues get one byte smaller.
+      const ByteVector before = info + attachments(250);
+      const ByteVector cues = cuesWithPosition(ByteVector::fromUShort(
+        static_cast<unsigned short>(before.size() + cuesSize + 1)));
+      ByteVectorStream stream(header +
+        element(segmentId, before + cues + cluster));
+      Matroska::File f(&stream, true, AudioProperties::Accurate);
+      CPPUNIT_ASSERT(f.isValid());
+      f.attachments(true)->clear();
+      CPPUNIT_ASSERT(f.save());
+      const ByteVector newCues = cuesWithPosition(ByteVector(1,
+        static_cast<char>(info.size() + cuesSize)));
+      CPPUNIT_ASSERT_EQUAL(
+        header + element(segmentId, info + newCues + cluster),
+        *stream.data());
+    }
+    {
+      // The title gets longer, so the position of the cluster needs two bytes
+      // instead of one, and the cues get one byte larger.
+      const ByteVector tags = element("\x12\x54\xC3\x67",
+        element("\x73\x73",
+          element("\x67\xC8",
+            element("\x45\xA3", "TITLE") + element("\x44\x87", "Title"))));
+      const ByteVector before = info + tags + attachments(5);
+      const ByteVector cues = cuesWithPosition(ByteVector(1,
+        static_cast<char>(before.size() + cuesSize)));
+      const String title(string(250, 't'));
+      ByteVectorStream stream(header +
+        element(segmentId, before + cues + cluster));
+      {
+        Matroska::File f(&stream, true, AudioProperties::Accurate);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT_EQUAL(String("Title"), f.tag()->title());
+        f.tag(true)->clearSimpleTags();
+        f.tag()->setTitle(title);
+        f.attachments(true)->clear();
+        CPPUNIT_ASSERT(f.save());
+      }
+      const unsigned int clusterPosition = stream.data()->size() -
+        header.size() - segmentId.size() - 2 - cluster.size();
+      CPPUNIT_ASSERT(stream.data()->endsWith(
+        cuesWithPosition(ByteVector::fromUShort(
+          static_cast<unsigned short>(clusterPosition))) + cluster));
+      stream.seek(0);
+      Matroska::File f(&stream, true, AudioProperties::Accurate);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
+      CPPUNIT_ASSERT(!f.attachments(false));
     }
   }
 
