@@ -186,6 +186,9 @@ bool Matroska::Element::sizeChanged(Element &caller, offset_t delta)
      caller.id() != e->id) {
     e->offset += delta;
   }
+  // The old slot of an element moved by AvoidInsert.
+  if(e->voidAtSize > 0 && caller.offset() < e->voidAtOffset)
+    e->voidAtOffset += delta;
   return true;
 }
 

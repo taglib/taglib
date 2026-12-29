@@ -21,6 +21,7 @@
 #include "matroskafile.h"
 
 #include <algorithm>
+#include <list>
 #include <memory>
 
 #include "matroskatag.h"
@@ -60,6 +61,8 @@ public:
   std::unique_ptr<Attachments> attachments;
   std::unique_ptr<Chapters> chapters;
   std::unique_ptr<SeekHead> seekHead;
+  // Further seek heads the first one refers to.
+  std::list<std::unique_ptr<SeekHead>> chainedSeekHeads;
   std::unique_ptr<Cues> cues;
   std::unique_ptr<Segment> segment;
   std::unique_ptr<Properties> properties;
@@ -455,6 +458,7 @@ void Matroska::File::read(bool readProperties, Properties::ReadStyle readStyle)
 
   // Parse the elements
   d->seekHead = segment->parseSeekHead();
+  d->chainedSeekHeads = segment->parseChainedSeekHeads();
   d->cues = segment->parseCues();
   d->tag = segment->parseTag();
   d->attachments = segment->parseAttachments();
@@ -488,6 +492,8 @@ void Matroska::File::read(bool readProperties, Properties::ReadStyle readStyle)
 
   if(readStyle == AudioProperties::Accurate &&
      ((d->seekHead && !d->seekHead->isValid(*this)) ||
+      std::any_of(d->chainedSeekHeads.cbegin(), d->chainedSeekHeads.cend(),
+        [this](const auto &seekHead) { return !seekHead->isValid(*this); }) ||
       (d->cues && !d->cues->isValid(*this)))) {
     setValid(false);
     return;
@@ -565,6 +571,12 @@ bool Matroska::File::save(WriteStyle writeStyle)
   if(renderList.isEmpty() && newElements.isEmpty())
     return true;
 
+  List<SeekHead *> seekHeads;
+  if(d->seekHead)
+    seekHeads.append(d->seekHead.get());
+  for(const auto &seekHead : d->chainedSeekHeads)
+    seekHeads.append(seekHead.get());
+
   auto sortAscending = [](const auto a, const auto b) { return a->offset() < b->offset(); };
   renderList.sort(sortAscending);
   renderList.append(newElements);
@@ -632,7 +644,8 @@ bool Matroska::File::save(WriteStyle writeStyle)
       for(const auto element : renderList)
         consider(element);
       consider(d->cues.get());
-      consider(d->seekHead.get());
+      for(const auto seekHead : seekHeads)
+        consider(seekHead);
       if(trailing)
         trailing->setIsTrailingInSegment(true);
     }
@@ -653,24 +666,24 @@ bool Matroska::File::save(WriteStyle writeStyle)
       (*it)->addSizeListener(*it2);
     if(d->cues)
       (*it)->addSizeListener(d->cues.get());
-    if(d->seekHead)
-      (*it)->addSizeListener(d->seekHead.get());
+    for(const auto seekHead : seekHeads)
+      (*it)->addSizeListener(seekHead);
     (*it)->addSizeListener(d->segment.get());
   }
   if(d->cues) {
     renderList.append(d->cues.get());
     d->cues->clearSizeListeners();
     d->cues->addSizeListeners(renderList);
-    if(d->seekHead) {
-      d->cues->addSizeListener(d->seekHead.get());
-    }
+    for(const auto seekHead : seekHeads)
+      d->cues->addSizeListener(seekHead);
     d->cues->addSizeListener(d->segment.get());
   }
-  if(d->seekHead) {
-    renderList.append(d->seekHead.get());
-    d->seekHead->clearSizeListeners();
-    d->seekHead->addSizeListeners(renderList);
-    d->seekHead->addSizeListener(d->segment.get());
+  for(const auto seekHead : seekHeads)
+    renderList.append(seekHead);
+  for(const auto seekHead : seekHeads) {
+    seekHead->clearSizeListeners();
+    seekHead->addSizeListeners(renderList);
+    seekHead->addSizeListener(d->segment.get());
   }
   d->segment->clearSizeListeners();
   d->segment->addSizeListeners(renderList);
@@ -743,16 +756,23 @@ bool Matroska::File::save(WriteStyle writeStyle)
     const offset_t segDataOffset = d->segment->dataOffset();
     for(const auto element : renderList) {
       if(element->wasMoved() || newElements.contains(element)) {
-        d->seekHead->updateEntry(element->id(), element->offset() - segDataOffset);
+        for(const auto seekHead : seekHeads)
+          seekHead->updateEntry(element->id(), element->offset() - segDataOffset);
       }
     }
-    // Re-render the seekHead (and anything it affects) after updating entries.
-    // The seekHead slot was pre-padded, so this should not cause size changes.
-    d->seekHead->setNeedsRender(true);
-    for(const auto element : renderList) {
-      if(element->needsRender()) {
-        if(!element->render())
-          return false;
+    // Re-render the seek heads (and anything they affect) after updating
+    // entries. A seek head can still grow if a position needs more bytes.
+    for(const auto seekHead : seekHeads)
+      seekHead->setNeedsRender(true);
+    rendering = true;
+    for(renderRound = 0; rendering && renderRound < 5; ++renderRound) {
+      rendering = false;
+      for(const auto element : renderList) {
+        if(element->needsRender()) {
+          rendering = true;
+          if(!element->render())
+            return false;
+        }
       }
     }
   }

@@ -243,6 +243,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testElementSizeLength);
   CPPUNIT_TEST(testSaveElementSizeAtLengthLimit);
   CPPUNIT_TEST(testRemoveElementBeforeCues);
+  CPPUNIT_TEST(testSaveChainedSeekHead);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -2123,6 +2124,101 @@ public:
         CPPUNIT_ASSERT_EQUAL(444, f.audioProperties()->lengthInMilliseconds());
       }
     }
+  }
+
+  void testSaveChainedSeekHead()
+  {
+    // mkvpropedit can put a new element into the free space behind the seek
+    // head. It then writes a second seek head to the end of the file, and the
+    // first one only refers to that.
+    const auto element = [](const ByteVector &id, const ByteVector &data) {
+      return id + ByteVector::fromUShort(
+        static_cast<unsigned short>(0x4000 | data.size())) + data;
+    };
+    // Without spare bytes, so that a larger position makes the seek head larger.
+    const auto shortElement = [](const ByteVector &id, const ByteVector &data) {
+      return id + static_cast<char>(0x80 | data.size()) + data;
+    };
+    const auto seek = [&](const ByteVector &id, unsigned int position) {
+      return shortElement("\x4D\xBB", shortElement("\x53\xAB", id) +
+        shortElement("\x53\xAC", ByteVector(1, static_cast<char>(position))));
+    };
+    const ByteVector seekHeadId("\x11\x4D\x9B\x74");
+    const ByteVector infoId("\x15\x49\xA9\x66");
+    const ByteVector tagsId("\x12\x54\xC3\x67");
+    const ByteVector attachmentsId("\x19\x41\xA4\x69");
+    const ByteVector info = element(infoId,
+      element(ByteVector("\x2A\xD7\xB1", 3), ByteVector("\x0F\x42\x40", 3)));
+    const ByteVector tags = element(tagsId,
+      element("\x73\x73",
+        element("\x67\xC8",
+          element("\x45\xA3", "ARTIST") + element("\x44\x87", "Artist"))));
+    const ByteVector attachments = element(attachmentsId,
+      element("\x61\xA7",
+        element("\x46\x6E", "a.bin") +
+        element("\x46\x60", "application/octet-stream") +
+        element("\x46\x5C", ByteVector(10, 'a'))));
+    const ByteVector cluster("\x1F\x43\xB6\x75\x83\xE7\x81\x00", 8);
+
+    const unsigned int attachmentsPosition =
+      shortElement(seekHeadId, seek(seekHeadId, 0)).size();
+    const unsigned int infoPosition = attachmentsPosition + attachments.size();
+    const unsigned int tagsPosition = infoPosition + info.size();
+    const unsigned int seekHeadPosition =
+      tagsPosition + tags.size() + cluster.size();
+    const ByteVector fileData(ByteVector("\x1A\x45\xDF\xA3\x80", 5) +
+      element("\x18\x53\x80\x67",
+        shortElement(seekHeadId,
+          seek(seekHeadId, seekHeadPosition)) +
+        attachments + info + tags + cluster +
+        shortElement(seekHeadId, seek(infoId, infoPosition) +
+          seek(tagsId, tagsPosition) +
+          seek(attachmentsId, attachmentsPosition))));
+
+    for(const auto writeStyle : {Matroska::WriteStyle::Compact,
+                                 Matroska::WriteStyle::DoNotShrink,
+                                 Matroska::WriteStyle::AvoidInsert}) {
+      ByteVectorStream stream(fileData);
+      for(const unsigned int length : {300U, 10U}) {
+        const String title(string(length, 't'));
+        stream.seek(0);
+        {
+          Matroska::File f(&stream, true, AudioProperties::Accurate);
+          CPPUNIT_ASSERT(f.isValid());
+          CPPUNIT_ASSERT_EQUAL(String("Artist"), f.tag()->artist());
+          f.tag()->setTitle(title);
+          f.attachments()->clear();
+          f.attachments()->addAttachedFile(Matroska::AttachedFile(
+            ByteVector(length, 'a'), "a.bin", "application/octet-stream"));
+          f.chapters(true)->clear();
+          f.chapters()->addChapterEdition(Matroska::ChapterEdition(
+            {Matroska::Chapter(0, 1000000, {
+              Matroska::Chapter::Display(title, "eng")
+            }, length)}, true, false));
+          CPPUNIT_ASSERT(f.save(writeStyle));
+        }
+        stream.seek(0);
+        Matroska::File f(&stream, true, AudioProperties::Accurate);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
+        CPPUNIT_ASSERT_EQUAL(String("Artist"), f.tag()->artist());
+        CPPUNIT_ASSERT_EQUAL(1U, f.attachments()->attachedFileList().size());
+        CPPUNIT_ASSERT_EQUAL(ByteVector(length, 'a'),
+          f.attachments()->attachedFileList().front().data());
+        CPPUNIT_ASSERT(f.chapters(false));
+        CPPUNIT_ASSERT_EQUAL(1U, f.chapters()->chapterEditionList().size());
+        CPPUNIT_ASSERT_EQUAL(title, f.chapters()->chapterEditionList().front()
+          .chapterList().front().displayList().front().string());
+      }
+    }
+
+    // The last entry of the second seek head refers to a cluster, but its
+    // position is the one of the attachments.
+    ByteVectorStream stream(fileData.mid(0, fileData.size() - 8) +
+      ByteVector("\x1F\x43\xB6\x75") + fileData.mid(fileData.size() - 4));
+    CPPUNIT_ASSERT(Matroska::File(&stream, true, AudioProperties::Average).isValid());
+    stream.seek(0);
+    CPPUNIT_ASSERT(!Matroska::File(&stream, true, AudioProperties::Accurate).isValid());
   }
 
   void testRemoveElementBeforeCues()
