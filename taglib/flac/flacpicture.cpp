@@ -25,6 +25,8 @@
 
 #include "flacpicture.h"
 
+#include <limits>
+
 #include "tdebug.h"
 
 using namespace TagLib;
@@ -86,13 +88,20 @@ bool FLAC::Picture::parse(const ByteVector &data)
   }
   d->description = String(data.mid(pos, descriptionLength), String::UTF8);
   pos += descriptionLength;
-  d->width = data.toUInt(pos);
+  // The dimensions are unsigned 32 bit values read from the file, but the
+  // accessors return int, so a value above INT_MAX would wrap to a negative
+  // width, height, colour depth or colour count. Report it as unknown.
+  const auto toInt = [](unsigned int value) {
+    return value <= static_cast<unsigned int>(std::numeric_limits<int>::max())
+      ? static_cast<int>(value) : 0;
+  };
+  d->width = toInt(data.toUInt(pos));
   pos += 4;
-  d->height = data.toUInt(pos);
+  d->height = toInt(data.toUInt(pos));
   pos += 4;
-  d->colorDepth = data.toUInt(pos);
+  d->colorDepth = toInt(data.toUInt(pos));
   pos += 4;
-  d->numColors = data.toUInt(pos);
+  d->numColors = toInt(data.toUInt(pos));
   pos += 4;
   unsigned int dataLength = data.toUInt(pos);
   pos += 4;

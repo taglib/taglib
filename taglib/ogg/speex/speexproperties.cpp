@@ -134,7 +134,11 @@ void Speex::Properties::read(File *file)
   pos += 4;
 
   // nb_channels;            /**< Number of channels encoded */
-  d->channels = data.toUInt(pos, false);
+  // The channel count is read from the file as an unsigned int, so a value
+  // above INT_MAX would wrap to a negative int channel count.
+  if(const unsigned int channels = data.toUInt(pos, false);
+     channels <= static_cast<unsigned int>(std::numeric_limits<int>::max()))
+    d->channels = static_cast<int>(channels);
   pos += 4;
 
   // bitrate;                /**< Bit-rate used */

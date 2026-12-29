@@ -50,6 +50,7 @@ class TestWavPack : public CppUnit::TestFixture
   CPPUNIT_TEST(testStripAndProperties);
   CPPUNIT_TEST(testRepeatedSave);
   CPPUNIT_TEST(testOversizedAPETagSize);
+  CPPUNIT_TEST(testDsdRateShiftWrap);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -210,6 +211,33 @@ public:
     CPPUNIT_ASSERT_EQUAL(String("Hello"), f2.APETag()->title());
   }
 
+  void testDsdRateShiftWrap()
+  {
+    // A DSD block whose rate shifter is 14 shifts the nominal 192000 Hz
+    // sample rate to 3145728000, outside int. Shifting the 32 bit rate used
+    // to wrap it to a negative sample rate; it must be reported as unknown.
+    // The shift amount in the flags likewise exceeds the bits stored and
+    // must not report a negative bit depth.
+    ByteVector data = ByteVector::fromCString("wvpk");
+    data.append(ByteVector::fromUInt(28, false));   // block size
+    data.append(ByteVector::fromUShort(0x410, false)); // version
+    data.append(ByteVector(2, 0));                  // track/index
+    data.append(ByteVector::fromUInt(1000, false)); // total samples
+    data.append(ByteVector::fromUInt(0, false));    // block index
+    data.append(ByteVector::fromUInt(1000, false)); // block samples
+    // INITIAL | FINAL | DSD | 192000 Hz | shift 31
+    data.append(ByteVector::fromUInt(
+      0x800U | 0x1000U | 0x80000000U | (14U << 23) | (31U << 13), false));
+    data.append(ByteVector::fromUInt(0, false));    // CRC
+    // DSD metadata block with a rate shifter of 14
+    data.append(ByteVector("\x0e\x01\x0e\x00", 4));
+
+    ByteVectorStream stream(data);
+    WavPack::File f(&stream);
+    CPPUNIT_ASSERT(f.audioProperties());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->sampleRate());
+    CPPUNIT_ASSERT_EQUAL(0, f.audioProperties()->bitsPerSample());
+  }
 };
 
 CPPUNIT_TEST_SUITE_REGISTRATION(TestWavPack);

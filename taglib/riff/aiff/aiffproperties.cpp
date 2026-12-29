@@ -138,9 +138,9 @@ void RIFF::AIFF::Properties::read(File *file)
     return;
   }
 
-  d->channels      = data.toShort(0U);
+  d->channels      = data.toUShort(0U);
   d->sampleFrames  = data.toUInt(2U);
-  d->bitsPerSample = data.toShort(6U);
+  d->bitsPerSample = data.toUShort(6U);
 
   // The sample rate is an 80 bit float read from the file and the frame count is a
   // 32 bit count from it, so all three of these can be handed a value int cannot
