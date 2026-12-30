@@ -56,7 +56,154 @@ namespace {
     {"\251nam", "title"}
   };
 
+  // Keys without a QuickTime name, most of them as written by FFmpeg.
+  const Map<String, ByteVector> otherKeyedFields {
+    {"covr",    "com.apple.quicktime.artwork"},
+    {"rate",    "rate"},
+    {"aART",    "album_artist"},
+    {"trkn",    "track"},
+    {"disk",    "disc"},
+    {"cpil",    "compilation"},
+    {"\251lyr", "lyrics"},
+    {"\251grp", "grouping"},
+    {"sonm",    "sort_name"},
+    {"soar",    "sort_artist"},
+    {"soal",    "sort_album"},
+    {"soaa",    "sort_album_artist"},
+    {"soco",    "sort_composer"},
+    {"sosn",    "sort_show"},
+    {"tvsh",    "show"},
+    {"tvnn",    "network"},
+    {"tven",    "episode_id"},
+    {"tves",    "episode_sort"},
+    {"tvsn",    "season_number"},
+    {"catg",    "category"},
+    {"pcst",    "podcast"},
+    {"pgap",    "gapless_playback"},
+    {"egid",    "episode_uid"}
+  };
+
+  constexpr char freeFormPrefix[] = "----:";
+  constexpr char keyedFreeFormPrefix[] = "com.apple.iTunes:";
+  constexpr unsigned int maxKeyedNameSize = 255;
+
+  // Gives access to the functions which do not depend on the atom name, which
+  // is an index in keyed metadata.
+  class KeyedItemFactory final : public MP4::ItemFactory
+  {
+  public:
+    using ItemFactory::parseCovr;
+    using ItemFactory::renderText;
+  };
+
+  // Returns the key used to store an item, empty if it has no keyed form.
+  ByteVector keyForItemName(const MP4::ItemFactory *factory, const String &name)
+  {
+    if(keyedFields.contains(name))
+      return keyedFields.value(name);
+    if(otherKeyedFields.contains(name))
+      return otherKeyedFields.value(name);
+
+    ByteVector key;
+    if(name.startsWith(freeFormPrefix)) {
+      const String freeFormName = name.substr(5);
+      if(freeFormName.startsWith(keyedFreeFormPrefix) &&
+         freeFormName.size() > std::size(keyedFreeFormPrefix) - 1)
+        key = freeFormName.data(String::UTF8);
+    }
+    else {
+      key = factory->propertyKeyForName(name.data(String::Latin1)).data(String::UTF8);
+      for(auto &c : key) {
+        if(c >= 'A' && c <= 'Z')
+          c += 'a' - 'A';
+      }
+    }
+    return key.size() <= maxKeyedNameSize ? key : ByteVector();
+  }
+
+  // Returns the name of the item stored under a key, empty if there is none.
+  String itemNameForKey(const MP4::ItemFactory *factory, const ByteVector &key)
+  {
+    for(const auto &[name, field] : keyedFields) {
+      if(key == field || key == ByteVector("com.apple.quicktime.") + field)
+        return name;
+    }
+    // FFmpeg writes the year as "date".
+    if(key == "date")
+      return "\251day";
+    for(const auto &[name, field] : otherKeyedFields) {
+      if(key == field)
+        return name;
+    }
+
+    const String text(key, String::UTF8);
+    const String name = key.startsWith(keyedFreeFormPrefix)
+      ? freeFormPrefix + text
+      : String(factory->nameForPropertyKey(text.upper()), String::Latin1);
+    return !name.isEmpty() && keyForItemName(factory, name) == key ? name : String();
+  }
+
+  // Returns the item for the content of a keyed atom, with the same type as if
+  // it was parsed from an atom called name.
+  MP4::Item parseKeyedItem(const MP4::ItemFactory *factory, const String &name,
+                           const MP4::Atom *atom, const ByteVector &data)
+  {
+    if(name == "covr")
+      return KeyedItemFactory::parseCovr(atom, data).second;
+
+    MP4::Item item = factory->parseItem(atom, data).second;
+    if(!item.isValid() || keyedFields.contains(name) || name == "rate")
+      return item;
+    if(name.startsWith(freeFormPrefix)) {
+      item.setAtomDataType(MP4::TypeUTF8);
+      return item;
+    }
+    const String property = factory->propertyKeyForName(name.data(String::Latin1));
+    return factory->itemFromProperty(property, item.toStringList()).second;
+  }
+
+  // Returns the content of the keyed atom for an item, which is empty if the
+  // item has no value, or nothing if the item cannot be stored.
+  std::optional<ByteVector> renderKeyedItem(const MP4::ItemFactory *factory,
+                                            const String &name, const MP4::Item &item)
+  {
+    const auto type = item.type();
+    ByteVector rendered;
+    if(keyedFields.contains(name) || name == "covr") {
+      if(type != (name == "covr" ? MP4::Item::Type::CoverArtList
+                                 : MP4::Item::Type::StringList))
+        return std::nullopt;
+      rendered = factory->renderItem(name, item);
+    }
+    else {
+      StringList values = item.toStringList();
+      if(name == "rate" && type == MP4::Item::Type::Int) {
+        values = String::number(item.toInt());
+      }
+      else if(name == "rate" || name.startsWith(freeFormPrefix)) {
+        if(type != MP4::Item::Type::StringList ||
+           (item.atomDataType() != MP4::TypeUTF8 &&
+            item.atomDataType() != MP4::TypeUndefined))
+          return std::nullopt;
+      }
+      else {
+        const auto [property, propertyValues] =
+          factory->itemToProperty(name.data(String::Latin1), item);
+        // An item of an unexpected type would not be read back.
+        if(property.isEmpty() ||
+           factory->itemFromProperty(property, propertyValues).second != item)
+          return std::nullopt;
+        values = propertyValues;
+      }
+      rendered = KeyedItemFactory::renderText(ByteVector(4, '\0'), values);
+    }
+    if(rendered.size() < 8)
+      return std::nullopt;
+    return rendered.mid(8);
+  }
+
   std::optional<KeyedItemNames> keyedItemNames(TagLib::File *file, MP4::Atom *meta,
+                                               const MP4::ItemFactory *factory,
                                                std::optional<unsigned int> *entryCount = nullptr)
   {
     auto *handler = meta->find("hdlr");
@@ -83,14 +230,10 @@ namespace {
       const auto size = header.toUInt();
       if(size < 8 || static_cast<offset_t>(size) > end - pos)
         break;
-      if(header.mid(4, 4) == "mdta" && size - 8 < sizeof("com.apple.quicktime.creationdate")) {
-        const auto name = file->readBlock(size - 8);
-        for(const auto &[item, field] : keyedFields) {
-          if(name == field || name == ByteVector("com.apple.quicktime.") + field) {
-            names[i + 1] = item;
-            break;
-          }
-        }
+      if(header.mid(4, 4) == "mdta" && size - 8 <= maxKeyedNameSize) {
+        if(const auto name = itemNameForKey(factory, file->readBlock(size - 8));
+           !name.isEmpty())
+          names[i + 1] = name;
       }
       pos += size;
     }
@@ -139,7 +282,7 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
   d->atoms = atoms;
 
   auto *meta = atoms->find("moov", "udta", "meta");
-  const auto names = meta ? keyedItemNames(file, meta) : std::nullopt;
+  const auto names = meta ? keyedItemNames(file, meta, d->factory) : std::nullopt;
   const MP4::Atom *ilst = meta ? meta->find("ilst") : nullptr;
   if(ilst) {
     for(const auto &atom : ilst->children()) {
@@ -148,9 +291,15 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
         continue;
       file->seek(atom->offset() + 8);
       ByteVector data = d->file->readBlock(atom->length() - 8);
-      if(const auto &[name, itm] = d->factory->parseItem(atom, data);
-        itm.isValid()) {
-        addItem(names ? keyedName : name, itm);
+      if(names) {
+        if(const auto itm = parseKeyedItem(d->factory, keyedName, atom, data);
+           itm.isValid()) {
+          addItem(keyedName, itm);
+        }
+      }
+      else if(const auto &[name, itm] = d->factory->parseItem(atom, data);
+              itm.isValid()) {
+        addItem(name, itm);
       }
     }
   }
@@ -233,7 +382,7 @@ MP4::Tag::saveKeyed()
     return false;
   auto *meta = path[2];
   std::optional<unsigned int> count;
-  const auto names = keyedItemNames(d->file, meta, &count);
+  const auto names = keyedItemNames(d->file, meta, d->factory, &count);
   if(!names || !count)
     return false;
 
@@ -245,25 +394,24 @@ MP4::Tag::saveKeyed()
   // An empty replacement removes the value but leaves its key index reserved.
   Map<String, ByteVector> changes;
   ByteVector extraKeys;
-  for(const auto &[name, field] : keyedFields) {
-    if(!d->items.contains(name)) {
-      if(original.contains(name))
-        changes[name] = ByteVector();
-      continue;
-    }
-    const auto item = d->items.value(name);
+  for(const auto &[name, item] : original) {
+    if(!d->items.contains(name) && !keyForItemName(d->factory, name).isEmpty())
+      changes[name] = ByteVector();
+  }
+  for(const auto &[name, item] : std::as_const(d->items)) {
     if(original.contains(name) && original.value(name) == item)
       continue;
-    if(item.type() != Item::Type::StringList)
+    const auto key = keyForItemName(d->factory, name);
+    if(key.isEmpty())
+      continue;
+    const auto rendered = renderKeyedItem(d->factory, name, item);
+    if(!rendered)
       return false;
-    if(!indices.contains(name)) {
-      extraKeys.append(renderAtom("mdta", field));
+    if(!rendered->isEmpty() && !indices.contains(name)) {
+      extraKeys.append(renderAtom("mdta", key));
       indices[name] = ++*count;
     }
-    const auto rendered = d->factory->renderItem(name, item);
-    if(rendered.size() < 8)
-      return false;
-    changes[name] = rendered.mid(8);
+    changes[name] = *rendered;
   }
 
   if(changes.isEmpty())
