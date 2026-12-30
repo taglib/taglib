@@ -61,6 +61,7 @@ class TestASF : public CppUnit::TestFixture
   CPPUNIT_TEST(testRatingWma);
   CPPUNIT_TEST(testCaseInsensitiveAttributeNames);
   CPPUNIT_TEST(testRepeatedSave);
+  CPPUNIT_TEST(testRepeatedSaveKeepsOrderOfValues);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -292,13 +293,13 @@ public:
       ASF::File f(newname.c_str());
       ASF::AttributeList values2 = f.tag()->attribute("WM/Picture");
       CPPUNIT_ASSERT_EQUAL(static_cast<unsigned int>(2), values2.size());
-      ASF::Picture picture3 = values2[1].toPicture();
+      ASF::Picture picture3 = values2[0].toPicture();
       CPPUNIT_ASSERT(picture3.isValid());
       CPPUNIT_ASSERT_EQUAL(String("image/jpeg"), picture3.mimeType());
       CPPUNIT_ASSERT_EQUAL(ASF::Picture::FrontCover, picture3.type());
       CPPUNIT_ASSERT_EQUAL(String("description"), picture3.description());
       CPPUNIT_ASSERT_EQUAL(ByteVector("data"), picture3.picture());
-      ASF::Picture picture4 = values2[0].toPicture();
+      ASF::Picture picture4 = values2[1].toPicture();
       CPPUNIT_ASSERT(picture4.isValid());
       CPPUNIT_ASSERT_EQUAL(String("image/png"), picture4.mimeType());
       CPPUNIT_ASSERT_EQUAL(ASF::Picture::BackCover, picture4.type());
@@ -747,6 +748,24 @@ public:
         f.tag()->attribute("replaygain_track_gain").front().toString());
       tags = f.properties();
       CPPUNIT_ASSERT_EQUAL(StringList("-7.00 dB"), tags["REPLAYGAIN_TRACK_GAIN"]);
+    }
+  }
+
+  void testRepeatedSaveKeepsOrderOfValues()
+  {
+    ScopedFileCopy copy("silence-1", ".wma");
+    const StringList composers = StringList("first").append("second").append("third");
+    {
+      ASF::File f(copy.fileName().c_str());
+      PropertyMap properties = f.properties();
+      properties["COMPOSER"] = composers;
+      f.setProperties(properties);
+      f.save();
+    }
+    for(int i = 0; i < 2; ++i) {
+      ASF::File f(copy.fileName().c_str());
+      CPPUNIT_ASSERT_EQUAL(composers, f.properties()["COMPOSER"]);
+      f.save();
     }
   }
 
