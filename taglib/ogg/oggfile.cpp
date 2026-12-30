@@ -377,9 +377,27 @@ void Ogg::File::writePacket(unsigned int i, const ByteVector &packet)
   const offset_t originalOffset = firstPage->fileOffset();
   const offset_t originalLength = lastPage->fileOffset() + lastPage->size() - originalOffset;
 
+  // Pages of other multiplexed streams can be located between the replaced
+  // pages, keep them after the new pages.
+
+  for(offset_t pageOffset = originalOffset + firstPage->size();
+      pageOffset < lastPage->fileOffset();) {
+    const Page page(this, pageOffset);
+    if(!page.header()->isValid()) {
+      debug("Ogg::File::writePacket() -- Could not read the pages to replace.");
+      return;
+    }
+    if(page.header()->streamSerialNumber() != d->streamSerialNumber) {
+      seek(pageOffset);
+      data.append(readBlock(page.size()));
+    }
+    pageOffset += page.size();
+  }
+
   insert(data, originalOffset, originalLength);
 
-  // Renumber the following pages if the pages have been split or merged.
+  // Renumber the following pages of the same logical bitstream if the pages
+  // have been split or merged.  Every multiplexed stream has its own numbering.
 
   if(const int numberOfNewPages
       = pages.back()->pageSequenceNumber() - lastPage->pageSequenceNumber();
@@ -391,14 +409,16 @@ void Ogg::File::writePacket(unsigned int i, const ByteVector &packet)
       if(!page.header()->isValid())
         break;
 
-      page.setPageSequenceNumber(page.pageSequenceNumber() + numberOfNewPages);
-      const ByteVector pageData = page.render();
+      if(page.header()->streamSerialNumber() == d->streamSerialNumber) {
+        page.setPageSequenceNumber(page.pageSequenceNumber() + numberOfNewPages);
+        const ByteVector pageData = page.render();
 
-      seek(pageOffset + 18);
-      writeBlock(pageData.mid(18, 8));
+        seek(pageOffset + 18);
+        writeBlock(pageData.mid(18, 8));
 
-      if(page.header()->lastPageOfStream())
-        break;
+        if(page.header()->lastPageOfStream())
+          break;
+      }
 
       pageOffset += page.size();
     }

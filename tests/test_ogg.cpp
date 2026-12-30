@@ -27,12 +27,15 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <utility>
+#include <vector>
 
 #include "tag.h"
 #include "tstringlist.h"
 #include "tpropertymap.h"
 #include "oggfile.h"
 #include "vorbisfile.h"
+#include "oggpage.h"
 #include "oggpageheader.h"
 #include "plainfile.h"
 #include <cppunit/extensions/HelperMacros.h>
@@ -52,6 +55,8 @@ class TestOGG : public CppUnit::TestFixture
   CPPUNIT_TEST(testAudioProperties);
   CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testMultiplexed);
+  CPPUNIT_TEST(testMultiplexedSplitPackets);
+  CPPUNIT_TEST(testMultiplexedInterleavedHeaders);
   CPPUNIT_TEST(testPageChecksum);
   CPPUNIT_TEST(testPageGranulePosition);
   CPPUNIT_TEST_SUITE_END();
@@ -267,6 +272,104 @@ public:
     const ByteVector origData = PlainFile(TEST_FILE_PATH_C("multiplex.ogg")).readAll();
     const ByteVector fileData = PlainFile(filename.c_str()).readAll();
     CPPUNIT_ASSERT(origData == fileData);
+  }
+
+  // Returns the pages of the Vorbis and the Theora stream of multiplex.ogg,
+  // which starts with a Theora page.
+  static pair<vector<ByteVector>, vector<ByteVector>> readStreams(const string &filename)
+  {
+    vector<ByteVector> vorbis;
+    vector<ByteVector> theora;
+    Vorbis::File f(filename.c_str());
+    const unsigned int theoraSerial = Ogg::PageHeader(&f, 0).streamSerialNumber();
+    for(offset_t offset = 0; offset < f.length();) {
+      const Ogg::Page page(&f, offset);
+      CPPUNIT_ASSERT(page.header()->isValid());
+      f.seek(offset);
+      const ByteVector data = f.readBlock(page.size());
+      // The checksum is calculated when the page is rendered.
+      CPPUNIT_ASSERT(data == page.render());
+      (page.header()->streamSerialNumber() == theoraSerial ? theora : vorbis).push_back(data);
+      offset += page.size();
+    }
+    return { vorbis, theora };
+  }
+
+  static void assertConsecutivePages(const vector<ByteVector> &pages)
+  {
+    for(unsigned int i = 0; i < pages.size(); ++i)
+      CPPUNIT_ASSERT_EQUAL(i, pages[i].toUInt(18, false));
+  }
+
+  void testMultiplexedSplitPackets()
+  {
+    // The number of Vorbis pages changes when a long comment is written. The
+    // pages of both streams must still be numbered consecutively, and the
+    // Theora stream must not be modified.
+    ScopedFileCopy copy("multiplex", ".ogg");
+    const string filename = copy.fileName();
+    const auto [origVorbis, origTheora] = readStreams(filename);
+    const String title = longText(128 * 1024, true);
+    {
+      Vorbis::File f(filename.c_str());
+      f.tag()->setTitle(title);
+      CPPUNIT_ASSERT(f.save());
+    }
+    {
+      const auto [vorbis, theora] = readStreams(filename);
+      CPPUNIT_ASSERT(vorbis.size() > origVorbis.size());
+      assertConsecutivePages(vorbis);
+      CPPUNIT_ASSERT(origTheora == theora);
+    }
+    {
+      Vorbis::File f(filename.c_str());
+      CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
+      f.tag()->setTitle("Paper Lights");
+      CPPUNIT_ASSERT(f.save());
+    }
+    {
+      const auto [vorbis, theora] = readStreams(filename);
+      assertConsecutivePages(vorbis);
+      CPPUNIT_ASSERT(origVorbis.back().mid(26) == vorbis.back().mid(26));
+      CPPUNIT_ASSERT(origTheora == theora);
+    }
+  }
+
+  void testMultiplexedInterleavedHeaders()
+  {
+    // A Theora page located between the pages of the Vorbis comment must not
+    // be lost when these pages are replaced.
+    ScopedFileCopy copy("multiplex", ".ogg");
+    const string filename = copy.fileName();
+    const auto [origVorbis, origTheora] = readStreams(filename);
+    const String title = longText(128 * 1024, true);
+    {
+      Vorbis::File f(filename.c_str());
+      f.tag()->setTitle(title);
+      CPPUNIT_ASSERT(f.save());
+    }
+    {
+      // Move the second Theora page behind the second Vorbis page.
+      const auto [vorbis, theora] = readStreams(filename);
+      PlainFile f(filename.c_str());
+      const unsigned int offset = theora[0].size() + vorbis[0].size();
+      const unsigned int length = theora[1].size() + vorbis[1].size();
+      f.seek(offset);
+      CPPUNIT_ASSERT(theora[1] + vorbis[1] == f.readBlock(length));
+      f.insert(vorbis[1] + theora[1], offset, length);
+    }
+    {
+      Vorbis::File f(filename.c_str());
+      CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
+      f.tag()->setTitle("Paper Lights");
+      CPPUNIT_ASSERT(f.save());
+    }
+    {
+      const auto [vorbis, theora] = readStreams(filename);
+      assertConsecutivePages(vorbis);
+      CPPUNIT_ASSERT(origVorbis.back().mid(26) == vorbis.back().mid(26));
+      CPPUNIT_ASSERT(origTheora == theora);
+    }
   }
 
   void testPageChecksum()
