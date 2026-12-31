@@ -83,8 +83,7 @@ namespace {
     {"egid",    "episode_uid"}
   };
 
-  constexpr char freeFormPrefix[] = "----:";
-  constexpr char keyedFreeFormPrefix[] = "com.apple.iTunes:";
+  constexpr char freeFormPrefix[] = "----:com.apple.iTunes:";
   constexpr unsigned int maxKeyedNameSize = 255;
 
   // Gives access to the functions which do not depend on the atom name, which
@@ -96,6 +95,45 @@ namespace {
     using ItemFactory::renderText;
   };
 
+  ByteVector toLower(ByteVector key)
+  {
+    for(auto &c : key) {
+      if(c >= 'A' && c <= 'Z')
+        c += 'a' - 'A';
+    }
+    return key;
+  }
+
+  // Returns the name of the item stored under a key, empty if there is none.
+  // The case of the key is ignored.
+  String itemNameForKey(const MP4::ItemFactory *factory, const ByteVector &key)
+  {
+    const ByteVector lowerKey = toLower(key);
+    for(const auto &[name, field] : keyedFields) {
+      if(lowerKey == field || lowerKey == ByteVector("com.apple.quicktime.") + field)
+        return name;
+    }
+    // FFmpeg writes the year as "date".
+    if(lowerKey == "date")
+      return "\251day";
+    for(const auto &[name, field] : otherKeyedFields) {
+      if(lowerKey == field)
+        return name;
+    }
+    // FFmpeg uses "rating" for the content advisory, not for a rating.
+    if(lowerKey == "rating")
+      return String();
+
+    // Other keys are named after their property, so that setting or removing
+    // the property finds the item. This does not work for non-ASCII names.
+    const String text(key, String::UTF8);
+    if(!text.isAscii())
+      return String();
+    const String property =
+      factory->propertyKeyForName((freeFormPrefix + text).data(String::Latin1)).upper();
+    return String(factory->nameForPropertyKey(property), String::Latin1);
+  }
+
   // Returns the key used to store an item, empty if it has no keyed form.
   ByteVector keyForItemName(const MP4::ItemFactory *factory, const String &name)
   {
@@ -106,41 +144,15 @@ namespace {
 
     ByteVector key;
     if(name.startsWith(freeFormPrefix)) {
-      const String freeFormName = name.substr(5);
-      if(freeFormName.startsWith(keyedFreeFormPrefix) &&
-         freeFormName.size() > std::size(keyedFreeFormPrefix) - 1)
-        key = freeFormName.data(String::UTF8);
+      key = name.substr(std::size(freeFormPrefix) - 1).data(String::UTF8);
+      // A name which is the key of another field would be read as that field.
+      if(!itemNameForKey(factory, key).startsWith(freeFormPrefix))
+        return ByteVector();
     }
     else {
-      key = factory->propertyKeyForName(name.data(String::Latin1)).data(String::UTF8);
-      for(auto &c : key) {
-        if(c >= 'A' && c <= 'Z')
-          c += 'a' - 'A';
-      }
+      key = toLower(factory->propertyKeyForName(name.data(String::Latin1)).data(String::UTF8));
     }
     return key.size() <= maxKeyedNameSize ? key : ByteVector();
-  }
-
-  // Returns the name of the item stored under a key, empty if there is none.
-  String itemNameForKey(const MP4::ItemFactory *factory, const ByteVector &key)
-  {
-    for(const auto &[name, field] : keyedFields) {
-      if(key == field || key == ByteVector("com.apple.quicktime.") + field)
-        return name;
-    }
-    // FFmpeg writes the year as "date".
-    if(key == "date")
-      return "\251day";
-    for(const auto &[name, field] : otherKeyedFields) {
-      if(key == field)
-        return name;
-    }
-
-    const String text(key, String::UTF8);
-    const String name = key.startsWith(keyedFreeFormPrefix)
-      ? freeFormPrefix + text
-      : String(factory->nameForPropertyKey(text.upper()), String::Latin1);
-    return !name.isEmpty() && keyForItemName(factory, name) == key ? name : String();
   }
 
   // Returns the item for the content of a keyed atom, with the same type as if
@@ -391,17 +403,35 @@ MP4::Tag::saveKeyed()
     if(!indices.contains(name))
       indices[name] = index;
   }
+  // Free-form items are matched by the name their key is read as, because
+  // names differing only in case share a key. The edited one is preferred.
+  ItemMap items;
+  Map<String, ByteVector> itemKeys;
+  for(const auto &[name, item] : std::as_const(d->items)) {
+    const auto key = keyForItemName(d->factory, name);
+    const String keyedName = key.isEmpty() ? name : itemNameForKey(d->factory, key);
+    Item keyedItem = item;
+    if(keyedName.startsWith(freeFormPrefix) && item.type() == Item::Type::StringList &&
+       item.atomDataType() == TypeUndefined)
+      keyedItem.setAtomDataType(TypeUTF8);
+    if(!items.contains(keyedName) ||
+       (original.contains(keyedName) && items.value(keyedName) == original.value(keyedName))) {
+      items[keyedName] = keyedItem;
+      itemKeys[keyedName] = key;
+    }
+  }
+
   // An empty replacement removes the value but leaves its key index reserved.
   Map<String, ByteVector> changes;
   ByteVector extraKeys;
   for(const auto &[name, item] : original) {
-    if(!d->items.contains(name) && !keyForItemName(d->factory, name).isEmpty())
+    if(!items.contains(name) && !keyForItemName(d->factory, name).isEmpty())
       changes[name] = ByteVector();
   }
-  for(const auto &[name, item] : std::as_const(d->items)) {
+  for(const auto &[name, item] : std::as_const(items)) {
     if(original.contains(name) && original.value(name) == item)
       continue;
-    const auto key = keyForItemName(d->factory, name);
+    const auto key = itemKeys.value(name);
     if(key.isEmpty())
       continue;
     const auto rendered = renderKeyedItem(d->factory, name, item);
@@ -462,6 +492,7 @@ MP4::Tag::saveKeyed()
   }
   saveExisting(renderAtom("ilst", ilst), path);
   d->atoms->read(d->file);
+  d->items = items;
   d->originalKeyedItems = d->items;
   return true;
 }
