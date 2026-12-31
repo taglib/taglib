@@ -32,6 +32,7 @@ namespace TagLib::Matroska {
     ~Segment() override;
     bool render() override;
     bool sizeChanged(Element &caller, offset_t delta) override;
+    void setHasUnknownSize(bool unknown);
     offset_t dataOffset() const;
     offset_t endOffset() const;
 
@@ -40,6 +41,7 @@ namespace TagLib::Matroska {
 
     offset_t sizeLength;
     offset_t dataSize;
+    bool hasUnknownSize { false };
   };
 }
 

@@ -95,6 +95,19 @@ namespace TagLib {
       return 4;
     }
 
+    // See https://datatracker.ietf.org/doc/rfc9559/ section 4.5
+    constexpr bool isTopLevelElement(Element::Id id)
+    {
+      return id == Element::Id::MkSeekHead ||
+             id == Element::Id::MkInfo ||
+             id == Element::Id::MkTracks ||
+             id == Element::Id::MkCluster ||
+             id == Element::Id::MkCues ||
+             id == Element::Id::MkAttachments ||
+             id == Element::Id::MkChapters ||
+             id == Element::Id::MkTags;
+    }
+
     // See https://datatracker.ietf.org/doc/rfc8794/ section 6.2
     constexpr bool isUnknownSize(unsigned int sizeLength, uint64_t dataSize)
     {

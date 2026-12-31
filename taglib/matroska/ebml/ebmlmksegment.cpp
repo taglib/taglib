@@ -234,7 +234,11 @@ bool EBML::MkSegment::readLimited(File &file, offset_t scanLimit)
       pendingPaddingTarget = nullptr;
       accumulatedPadding = 0;
       tags = element_cast<Id::MkTags>(std::move(element));
-      if(!tags->read(file, elementCount))
+      // Only the last tags element is kept, so do not count the elements of the
+      // others. There can be many of them, because an earlier version added
+      // one each time a file with clusters of unknown size was saved.
+      unsigned int tagsElementCount = 0;
+      if(!tags->read(file, tagsElementCount))
         return false;
       pendingPaddingTarget = tags.get();
     }

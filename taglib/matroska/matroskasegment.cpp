@@ -36,6 +36,12 @@ Matroska::Segment::~Segment() = default;
 
 ByteVector Matroska::Segment::renderInternal()
 {
+  if(hasUnknownSize) {
+    // All value bits are set
+    ByteVector data(static_cast<unsigned int>(sizeLength), '\xff');
+    data[0] = static_cast<char>(0xff >> (sizeLength - 1));
+    return data;
+  }
   return EBML::renderVINT(dataSize, static_cast<int>(sizeLength));
 }
 
@@ -63,6 +69,11 @@ bool Matroska::Segment::sizeChanged(Element &, offset_t delta)
   dataSize += delta;
   setNeedsRender(true);
   return true;
+}
+
+void Matroska::Segment::setHasUnknownSize(bool unknown)
+{
+  hasUnknownSize = unknown;
 }
 
 offset_t Matroska::Segment::dataOffset() const
