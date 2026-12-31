@@ -244,6 +244,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testUnknownSizeSegment);
   CPPUNIT_TEST(testUnknownSizeClusters);
   CPPUNIT_TEST(testElementSizeExceedingOffset);
+  CPPUNIT_TEST(testUnknownSizeLongCluster);
   CPPUNIT_TEST(testFastReadStyleLargeSegment);
   CPPUNIT_TEST(testAttachedFileDataReadOnDemand);
   CPPUNIT_TEST(testSaveUnrequestedAttachedFileData);
@@ -2476,6 +2477,44 @@ public:
       ByteVectorStream stream(header + element + ByteVector(64, '\0'));
       Matroska::File f(&stream);
       CPPUNIT_ASSERT(!f.tag(false));
+    }
+  }
+
+  void testUnknownSizeLongCluster()
+  {
+    // Several blocks are read at once to find the end of a cluster of unknown
+    // size. The first block has a different length each time, so that the
+    // following ones start at different positions of what is read.
+    const auto element = [](const ByteVector &id, const ByteVector &data) {
+      return id + ByteVector::fromUShort(
+        static_cast<unsigned short>(0x4000 | data.size())) + data;
+    };
+    // The sizes of the blocks are stored in 8 bytes.
+    const auto block = [](unsigned short length) {
+      return ByteVector("\xa3\x01\0\0\0\0\0", 7) +
+        ByteVector::fromUShort(length) + ByteVector(length, '\0');
+    };
+    const ByteVector tags = element("\x12\x54\xc3\x67",
+      element("\x73\x73",
+        element("\x67\xc8",
+          element("\x45\xa3", "TITLE") + element("\x44\x87", "Title"))));
+    ByteVector blocks;
+    for(int i = 0; i < 100; ++i) {
+      blocks.append(block(91));
+    }
+    // This one is longer than what is read at once.
+    blocks.append(block(10000));
+    blocks.append(block(91));
+
+    for(unsigned short length = 0; length < 100; ++length) {
+      ByteVectorStream stream(ByteVector("\x1a\x45\xdf\xa3\x80", 5) +
+        ByteVector("\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff", 12) +
+        ByteVector("\x1f\x43\xb6\x75\x01\xff\xff\xff\xff\xff\xff\xff", 12) +
+        block(length) + blocks + tags);
+      Matroska::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT(f.tag(false));
+      CPPUNIT_ASSERT_EQUAL(String("Title"), f.tag()->title());
     }
   }
 };
