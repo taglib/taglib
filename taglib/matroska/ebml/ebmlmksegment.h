@@ -22,6 +22,7 @@
 #define TAGLIB_EBMLMKSEGMENT_H
 #ifndef DO_NOT_DOCUMENT
 
+#include <list>
 #include "ebmlmasterelement.h"
 #include "ebmlmktags.h"
 #include "ebmlmkattachments.h"
@@ -56,6 +57,7 @@ namespace TagLib {
       std::unique_ptr<Matroska::Attachments> parseAttachments() const;
       std::unique_ptr<Matroska::Chapters> parseChapters() const;
       std::unique_ptr<Matroska::SeekHead> parseSeekHead() const;
+      std::list<std::unique_ptr<Matroska::SeekHead>> parseChainedSeekHeads() const;
       std::unique_ptr<Matroska::Cues> parseCues() const;
       std::unique_ptr<Matroska::Segment> parseSegment() const;
       void parseInfo(Matroska::Properties *properties) const;
@@ -67,6 +69,7 @@ namespace TagLib {
       std::unique_ptr<MkAttachments> attachments;
       std::unique_ptr<MkChapters> chapters;
       std::unique_ptr<MkSeekHead> seekHead;
+      std::list<std::unique_ptr<MkSeekHead>> chainedSeekHeads;
       std::unique_ptr<MkCues> cues;
       std::unique_ptr<MkInfo> info;
       std::unique_ptr<MkTracks> tracks;

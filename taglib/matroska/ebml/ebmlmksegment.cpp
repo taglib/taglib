@@ -143,10 +143,17 @@ bool EBML::MkSegment::readLimited(File &file, offset_t scanLimit)
             file, absoluteOffset, maxOffset, elementCount);
           if(!chained)
             break;
+          if(absoluteOffset == seekHead->getOffset() ||
+             std::any_of(chainedSeekHeads.cbegin(), chainedSeekHeads.cend(),
+               [absoluteOffset](const auto &other) {
+                 return other->getOffset() == absoluteOffset;
+               }))
+            break;
           if(const auto parsed = chained->parse(segDataOffset)) {
             for(const auto &entry : parsed->entryList())
               entries.append(entry);
           }
+          chainedSeekHeads.push_back(std::move(chained));
           break;
         }
         case Id::MkCues:
@@ -274,6 +281,14 @@ std::unique_ptr<Matroska::Chapters> EBML::MkSegment::parseChapters() const
 std::unique_ptr<Matroska::SeekHead> EBML::MkSegment::parseSeekHead() const
 {
   return seekHead ? seekHead->parse(segmentDataOffset()) : nullptr;
+}
+
+std::list<std::unique_ptr<Matroska::SeekHead>> EBML::MkSegment::parseChainedSeekHeads() const
+{
+  std::list<std::unique_ptr<Matroska::SeekHead>> parsed;
+  for(const auto &chained : chainedSeekHeads)
+    parsed.push_back(chained->parse(segmentDataOffset()));
+  return parsed;
 }
 
 std::unique_ptr<Matroska::Cues> EBML::MkSegment::parseCues() const

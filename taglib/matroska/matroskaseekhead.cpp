@@ -120,6 +120,9 @@ bool Matroska::SeekHead::sizeChanged(Element &caller, offset_t delta)
     adjustOffset(delta);
     return true;
   }
+  // A seek head does not have to be the first element.
+  if(caller.offset() < this->offset())
+    adjustOffset(delta);
   // The equal case is needed when multiple new elements are added
   // (e.g. Attachments and Tags), they will start with the same offset
   // and are updated via size change handling.
@@ -129,7 +132,9 @@ bool Matroska::SeekHead::sizeChanged(Element &caller, offset_t delta)
     it = std::find_if(it,
       entries.end(),
       [offset, callerID](const auto &a) {
-        return a.second >= offset && a.first != callerID;
+        // There can be entries for other elements with the ID of the caller.
+        return a.second > offset ||
+               (a.second == offset && a.first != callerID);
       }
     );
     if(it != entries.end()) {
