@@ -124,6 +124,11 @@ bool Matroska::Cues::sizeChanged(Element &caller, offset_t delta)
   if(!Element::sizeChanged(caller, delta))
     return false;
 
+  // The positions are relative to the segment data, they do not change with
+  // the length of the segment size.
+  if(caller.id() == static_cast<ID>(EBML::Element::Id::MkSegment))
+    return true;
+
   const offset_t offset = caller.offset() - segmentDataOffset;
   for(const auto &cuePoint : cuePoints) {
     if(cuePoint->adjustOffset(offset, delta)) {
