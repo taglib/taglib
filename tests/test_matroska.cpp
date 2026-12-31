@@ -51,6 +51,11 @@
  * the content size encoded with 8 bytes instead of 1 byte to have it in the
  * same format as used here.
  *
+ * unknown-size-firefox.webm and unknown-size-chrome.webm are tones recorded with
+ * the MediaRecorder API and an OscillatorNode at 12 kbit/s, using start() in
+ * Firefox 162 and start(500) in Chrome 159. The size of the segment and of all
+ * clusters is unknown.
+ *
  * # File validation
  *
  * The files are read with read style "Accurate" to verify the segment positions
@@ -236,6 +241,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testSaveTypesReclaimVoid);
   CPPUNIT_TEST(testSaveTypesMoveAndAdd);
   CPPUNIT_TEST(testUnknownSizeSegment);
+  CPPUNIT_TEST(testUnknownSizeClusters);
   CPPUNIT_TEST(testFastReadStyleLargeSegment);
   CPPUNIT_TEST(testAttachedFileDataReadOnDemand);
   CPPUNIT_TEST(testSaveUnrequestedAttachedFileData);
@@ -2172,6 +2178,66 @@ public:
       CPPUNIT_ASSERT(f.isValid());
       CPPUNIT_ASSERT(f.tag(false));
       CPPUNIT_ASSERT_EQUAL(String("Unknown size"), f.tag()->title());
+    }
+  }
+
+  void testUnknownSizeClusters()
+  {
+    // Recorded by Firefox and Chrome with the MediaRecorder API. The segment
+    // and all clusters have an unknown size. The first file has an empty
+    // seek head, the second one has none.
+    const ByteVector unknownSizeSegment("\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff", 12);
+    const ByteVector clusterId("\x1f\x43\xb6\x75", 4);
+    const ByteVector tagsId("\x12\x54\xc3\x67", 4);
+    for(const auto name : {"unknown-size-firefox", "unknown-size-chrome"}) {
+      ScopedFileCopy copy(name, ".webm");
+      const string newname = copy.fileName();
+      const ByteVector original = PlainFile(newname.c_str()).readAll();
+      const ByteVector clusters = original.mid(original.find(clusterId));
+      CPPUNIT_ASSERT(original.find(unknownSizeSegment) > 0);
+
+      // The second title is shorter and replaces the first one.
+      for(const auto &title : {String(std::string(300, 'x')), String("Title")}) {
+        {
+          Matroska::File f(newname.c_str(), true, AudioProperties::Accurate);
+          CPPUNIT_ASSERT(f.isValid());
+          f.tag(true)->setTitle(title);
+          CPPUNIT_ASSERT(f.save());
+        }
+        {
+          Matroska::File f(newname.c_str(), true, AudioProperties::Accurate);
+          CPPUNIT_ASSERT(f.isValid());
+          CPPUNIT_ASSERT(f.tag(false));
+          CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
+        }
+        // The size of the segment is still unknown, the clusters are
+        // unchanged, and there is only one tags element.
+        const ByteVector saved = PlainFile(newname.c_str()).readAll();
+        CPPUNIT_ASSERT_EQUAL(original.find(unknownSizeSegment), saved.find(unknownSizeSegment));
+        CPPUNIT_ASSERT(clusters == saved.mid(saved.find(clusterId), clusters.size()));
+        const int endOfClusters = saved.find(clusterId) + static_cast<int>(clusters.size());
+        const int tagsOffset = saved.find(tagsId, endOfClusters);
+        CPPUNIT_ASSERT_EQUAL(endOfClusters, tagsOffset);
+        CPPUNIT_ASSERT_EQUAL(-1, saved.find(tagsId, tagsOffset + 1));
+      }
+
+      // TagLib did not find the tags in files without a seek head, so there
+      // can be one more tags element for each time such a file was saved.
+      {
+        PlainFile file(newname.c_str());
+        const ByteVector saved = file.readAll();
+        const ByteVector tags = saved.mid(saved.find(clusterId) + clusters.size());
+        file.seek(0, File::End);
+        for(int i = 0; i < 300; ++i) {
+          file.writeBlock(tags);
+        }
+      }
+      {
+        Matroska::File f(newname.c_str(), true, AudioProperties::Accurate);
+        CPPUNIT_ASSERT(f.isValid());
+        CPPUNIT_ASSERT(f.tag(false));
+        CPPUNIT_ASSERT_EQUAL(String("Title"), f.tag()->title());
+      }
     }
   }
 };

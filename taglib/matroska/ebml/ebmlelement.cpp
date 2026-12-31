@@ -39,6 +39,39 @@
 
 using namespace TagLib;
 
+namespace {
+
+// Returns the data size of a cluster of unknown size starting at the current
+// position. It ends where the next top-level element starts (see
+// https://datatracker.ietf.org/doc/rfc8794/ section 6.2). If there is none,
+// or an element inside the cluster is not valid, it ends at maxOffset.
+offset_t findClusterDataSize(File &file, offset_t maxOffset)
+{
+  const offset_t dataOffset = file.tell();
+  offset_t endOffset = maxOffset;
+  offset_t offset = dataOffset;
+  while(offset < maxOffset) {
+    file.seek(offset);
+    const unsigned int uintId = EBML::Element::readId(file);
+    if(!uintId)
+      break;
+    if(EBML::isTopLevelElement(static_cast<EBML::Element::Id>(uintId))) {
+      endOffset = offset;
+      break;
+    }
+    const auto [sizeLength, dataSize] = EBML::readVINT(file);
+    offset = file.tell();
+    if(!sizeLength || EBML::isUnknownSize(sizeLength, dataSize) ||
+       static_cast<offset_t>(dataSize) > maxOffset - offset)
+      break;
+    offset += static_cast<offset_t>(dataSize);
+  }
+  file.seek(dataOffset);
+  return endOffset - dataOffset;
+}
+
+} // namespace
+
 #define RETURN_ELEMENT_FOR_CASE(eid) \
   case (eid): return make_unique_element<eid>(id, sizeLength, dataSize, offset)
 
@@ -59,7 +92,9 @@ std::unique_ptr<EBML::Element> EBML::Element::factory(File &file, offset_t maxOf
 
   if(const offset_t currentOffset = file.tell();
      isUnknownSize(sizeLength, dataSize)) {
-    dataSize = maxOffset - currentOffset;
+    dataSize = static_cast<Id>(uintId) == Id::MkCluster
+      ? findClusterDataSize(file, maxOffset)
+      : maxOffset - currentOffset;
   } else if(static_cast<offset_t>(dataSize) > maxOffset - currentOffset) {
     debug(Utils::formatString("EBML: datasize too great: %lu > (%lld - %lld)",
       dataSize, maxOffset, currentOffset));

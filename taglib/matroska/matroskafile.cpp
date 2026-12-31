@@ -646,6 +646,14 @@ bool Matroska::File::save(WriteStyle writeStyle)
     d->seekHead->sort();
   }
 
+  // Keep an unknown size of the segment, because its clusters can have an
+  // unknown size too. FFmpeg and Chrome can skip the first of them if the
+  // segment has a known size and the seek head refers to an element behind
+  // the clusters.
+  seek(d->segment->offset());
+  const auto [segmentSizeLength, segmentDataSize] = EBML::readVINT(*this);
+  d->segment->setHasUnknownSize(EBML::isUnknownSize(segmentSizeLength, segmentDataSize));
+
   // Set up listeners, add seek head and segment length to the end
   for(auto it = renderList.begin(); it != renderList.end(); ++it) {
     (*it)->clearSizeListeners();
