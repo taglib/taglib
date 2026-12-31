@@ -178,8 +178,12 @@ bool Matroska::Element::sizeChanged(Element &caller, offset_t delta)
 {
   // The equal case is needed when multiple new elements are added
   // (e.g. Attachments and Tags), they will start with the same offset
-  // are updated via size change handling.
-  if(caller.offset() <= e->offset && caller.id() != e->id) {
+  // are updated via size change handling. A removed element has the offset of
+  // the element which follows it and must stay where it is.
+  const bool isRemoved = e->size > 0 && e->data.isEmpty() && !e->needsRender;
+  if((caller.offset() < e->offset ||
+      (caller.offset() == e->offset && !isRemoved)) &&
+     caller.id() != e->id) {
     e->offset += delta;
   }
   return true;
