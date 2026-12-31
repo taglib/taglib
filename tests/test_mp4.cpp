@@ -166,6 +166,8 @@ class TestMP4 : public CppUnit::TestFixture
   CPPUNIT_TEST(testKeyedMetadataAdd);
   CPPUNIT_TEST(testKeyedMetadataFields);
   CPPUNIT_TEST(testKeyedMetadataDate);
+  CPPUNIT_TEST(testKeyedMetadataKeyNames);
+  CPPUNIT_TEST(testKeyedMetadataAdvisory);
   CPPUNIT_TEST(testItemFactory);
   CPPUNIT_TEST(testNonPrintableAtom);
   CPPUNIT_TEST(testChapterListWrite);
@@ -1341,7 +1343,7 @@ public:
       CPPUNIT_ASSERT(f.save());
     }
     for(const auto &key : {"mdtarate", "mdtabpm", "mdtatrack", "mdtaalbum_artist",
-                           "mdtacom.apple.iTunes:ISRC",
+                           "mdtaISRC",
                            "mdtacom.apple.quicktime.artwork"})
       CPPUNIT_ASSERT(stream.data()->find(key) >= 0);
     {
@@ -1363,8 +1365,9 @@ public:
       CPPUNIT_ASSERT(f.save());
     }
     MP4::File f(&stream);
-    CPPUNIT_ASSERT_EQUAL(4U, f.tag()->itemMap().size());
+    CPPUNIT_ASSERT_EQUAL(5U, f.tag()->itemMap().size());
     CPPUNIT_ASSERT_EQUAL(String("Call 17"), f.tag()->title());
+    CPPUNIT_ASSERT_EQUAL(StringList("case-17"), f.properties()["SESSION_ID"]);
     CPPUNIT_ASSERT(stream.data()->find("case-17") >= 0);
   }
 
@@ -1387,6 +1390,65 @@ public:
     CPPUNIT_ASSERT_EQUAL(2026U, f.tag()->year());
     CPPUNIT_ASSERT(stream.data()->find("2019") < 0);
     CPPUNIT_ASSERT(stream.data()->find("creationdate") < 0);
+  }
+
+  void testKeyedMetadataKeyNames()
+  {
+    // The names of properties, one of them for a field stored as "track".
+    auto original = PlainFile(TEST_FILE_PATH_C("keyed.m4a")).readAll();
+    original.replace(ByteVector("\x0dmdtaalbum\0\0\0\x12mdtasession_id", 28),
+                     ByteVector("\x13mdtaTRACKNUMBER\0\0\0\x0cmdtamood", 28));
+    original.replace("Support calls", "0000003/00012");
+    ByteVectorStream stream(original);
+    {
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT_EQUAL(StringList("3/12"), f.properties()["TRACKNUMBER"]);
+      CPPUNIT_ASSERT_EQUAL(StringList("case-17"), f.properties()["MOOD"]);
+      f.tag()->setItem("trkn", MP4::Item(4, 12));
+      f.tag()->setItem("----:com.apple.iTunes:Mood", StringList("Calm"));
+      CPPUNIT_ASSERT(f.save());
+      CPPUNIT_ASSERT_EQUAL(StringList("Calm"), f.properties()["MOOD"]);
+    }
+    {
+      // The existing keys are used, without adding others.
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT_EQUAL(StringList("4/12"), f.properties()["TRACKNUMBER"]);
+      CPPUNIT_ASSERT_EQUAL(StringList("Calm"), f.properties()["MOOD"]);
+      CPPUNIT_ASSERT(stream.data()->find("mdtaTRACKNUMBER") >= 0);
+      CPPUNIT_ASSERT(stream.data()->find("mdtamood") >= 0);
+      CPPUNIT_ASSERT(stream.data()->find("mdtatrack") < 0);
+      CPPUNIT_ASSERT(stream.data()->find("mdtaMood") < 0);
+      CPPUNIT_ASSERT(stream.data()->find("case-17") < 0);
+
+      auto properties = f.properties();
+      properties.erase("TRACKNUMBER");
+      properties.erase("MOOD");
+      f.setProperties(properties);
+      CPPUNIT_ASSERT(f.save());
+    }
+    MP4::File f(&stream);
+    CPPUNIT_ASSERT(!f.properties().contains("TRACKNUMBER"));
+    CPPUNIT_ASSERT(!f.properties().contains("MOOD"));
+  }
+
+  void testKeyedMetadataAdvisory()
+  {
+    // FFmpeg stores the content advisory as "rating".
+    auto original = PlainFile(TEST_FILE_PATH_C("keyed.m4a")).readAll();
+    original.replace(ByteVector("\x0dmdtaalbum\0\0\0\x12mdtasession_id", 28),
+                     ByteVector("\x0emdtarating\0\0\0\x11mdtasessionid", 28));
+    ByteVectorStream stream(original);
+    {
+      MP4::File f(&stream);
+      CPPUNIT_ASSERT(!f.properties().contains("RATING"));
+      f.tag()->setItem("rate", MP4::Item(80));
+      f.tag()->setItem("----:com.apple.iTunes:RATING", StringList("80"));
+      CPPUNIT_ASSERT(f.save());
+    }
+    MP4::File f(&stream);
+    CPPUNIT_ASSERT_EQUAL(StringList("80"), f.properties()["RATING"]);
+    CPPUNIT_ASSERT(stream.data()->find("mdtaRATING") < 0);
+    CPPUNIT_ASSERT(stream.data()->find("Support calls") >= 0);
   }
 
   void testNonFullMetaAtom()
