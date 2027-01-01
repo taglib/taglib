@@ -761,15 +761,15 @@ namespace
   // with _GLIBCXX_ASSERTIONS or a libc++ hardening mode, ByteVector::operator[]
   // is checked too. This cannot be left to std::vector, because a ByteVector
   // created by mid() shares the buffer of the original byte vector.
-  void checkIndex(const ByteVector &v, int index)
+  void checkIndex(unsigned int size, int index)
   {
 #if defined(_GLIBCXX_ASSERTIONS) || \
     (defined(_LIBCPP_HARDENING_MODE) && \
      _LIBCPP_HARDENING_MODE != _LIBCPP_HARDENING_MODE_NONE)
-    if(index < 0 || static_cast<unsigned int>(index) >= v.size())
+    if(index < 0 || static_cast<unsigned int>(index) >= size)
       std::abort();
 #else
-    static_cast<void>(v);
+    static_cast<void>(size);
     static_cast<void>(index);
 #endif
   }
@@ -777,13 +777,13 @@ namespace
 
 const char &ByteVector::operator[](int index) const
 {
-  checkIndex(*this, index);
+  checkIndex(d->length, index);
   return (*d->data)[d->offset + index];
 }
 
 char &ByteVector::operator[](int index)
 {
-  checkIndex(*this, index);
+  checkIndex(d->length, index);
   detach();
   return (*d->data)[d->offset + index];
 }
