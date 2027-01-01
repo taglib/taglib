@@ -62,7 +62,7 @@ offset_t findClusterDataSize(File &file, offset_t maxOffset)
     const auto [sizeLength, dataSize] = EBML::readVINT(file);
     offset = file.tell();
     if(!sizeLength || EBML::isUnknownSize(sizeLength, dataSize) ||
-       static_cast<offset_t>(dataSize) > maxOffset - offset)
+       static_cast<int64_t>(dataSize) > maxOffset - offset)
       break;
     offset += static_cast<offset_t>(dataSize);
   }
@@ -95,7 +95,7 @@ std::unique_ptr<EBML::Element> EBML::Element::factory(File &file, offset_t maxOf
     dataSize = static_cast<Id>(uintId) == Id::MkCluster
       ? findClusterDataSize(file, maxOffset)
       : maxOffset - currentOffset;
-  } else if(static_cast<offset_t>(dataSize) > maxOffset - currentOffset) {
+  } else if(static_cast<int64_t>(dataSize) > maxOffset - currentOffset) {
     debug(Utils::formatString("EBML: datasize too great: %lu > (%lld - %lld)",
       dataSize, maxOffset, currentOffset));
     return nullptr;

@@ -243,6 +243,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testSaveTypesMoveAndAdd);
   CPPUNIT_TEST(testUnknownSizeSegment);
   CPPUNIT_TEST(testUnknownSizeClusters);
+  CPPUNIT_TEST(testElementSizeExceedingOffset);
   CPPUNIT_TEST(testFastReadStyleLargeSegment);
   CPPUNIT_TEST(testAttachedFileDataReadOnDemand);
   CPPUNIT_TEST(testSaveUnrequestedAttachedFileData);
@@ -2454,6 +2455,27 @@ public:
         CPPUNIT_ASSERT(f.tag(false));
         CPPUNIT_ASSERT_EQUAL(String("Title"), f.tag()->title());
       }
+    }
+  }
+
+  void testElementSizeExceedingOffset()
+  {
+    // The sizes are negative if they are converted to a 32-bit offset, and lead
+    // back to the start of the element.
+    const ByteVector unknownSize("\x01\xff\xff\xff\xff\xff\xff\xff", 8);
+    const ByteVector header = ByteVector("\x1a\x45\xdf\xa3\x80", 5) +
+      ByteVector("\x18\x53\x80\x67", 4) + unknownSize;
+    const ByteVector clusterId("\x1f\x43\xb6\x75", 4);
+    for(const auto &element : {
+      // Block in a cluster of unknown size
+      clusterId + unknownSize + ByteVector("\xa3\x01\0\0\0\xff\xff\xff\xf7", 9),
+      // Cluster
+      clusterId + ByteVector("\x01\0\0\0\xff\xff\xff\xf4", 8),
+      // Void element
+      ByteVector("\xec\x01\0\0\0\xff\xff\xff\xf7", 9)}) {
+      ByteVectorStream stream(header + element + ByteVector(64, '\0'));
+      Matroska::File f(&stream);
+      CPPUNIT_ASSERT(!f.tag(false));
     }
   }
 };
