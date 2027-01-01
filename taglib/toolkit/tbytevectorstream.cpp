@@ -88,7 +88,8 @@ void ByteVectorStream::writeBlock(const ByteVector &data)
   if(d->position + static_cast<offset_t>(size) > length()) {
     truncate(d->position + size);
   }
-  memcpy(d->data.data() + d->position, data.data(), size);
+  if(!data.isEmpty())
+    memcpy(d->data.data() + d->position, data.data(), size);
   d->position += size;
 }
 
