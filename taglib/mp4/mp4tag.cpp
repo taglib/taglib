@@ -218,7 +218,7 @@ namespace {
                                                const MP4::ItemFactory *factory,
                                                std::optional<unsigned int> *entryCount = nullptr)
   {
-    auto *handler = meta->find("hdlr");
+    auto *handler = meta ? meta->find("hdlr") : nullptr;
     if(!handler || handler->length() < 20)
       return std::nullopt;
     file->seek(handler->offset() + 16);
@@ -294,7 +294,7 @@ MP4::Tag::Tag(TagLib::File *file, MP4::Atoms *atoms,
   d->atoms = atoms;
 
   auto *meta = atoms->find("moov", "udta", "meta");
-  const auto names = meta ? keyedItemNames(file, meta, d->factory) : std::nullopt;
+  const auto names = keyedItemNames(file, meta, d->factory);
   const MP4::Atom *ilst = meta ? meta->find("ilst") : nullptr;
   if(ilst) {
     for(const auto &atom : ilst->children()) {
