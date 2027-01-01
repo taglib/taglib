@@ -30,10 +30,12 @@
 
 #include "tstringlist.h"
 #include "tbytevectorlist.h"
+#include "tbytevectorstream.h"
 #include "tpropertymap.h"
 #include "tag.h"
 #include "asffile.h"
 #include <cppunit/extensions/HelperMacros.h>
+#include "plainfile.h"
 #include "utils.h"
 
 using namespace std;
@@ -45,6 +47,7 @@ class TestASF : public CppUnit::TestFixture
   CPPUNIT_TEST(testAudioProperties);
   CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testLosslessProperties);
+  CPPUNIT_TEST(testEncrypted);
   CPPUNIT_TEST(testRead);
   CPPUNIT_TEST(testSaveMultipleValues);
   CPPUNIT_TEST(testSaveStream);
@@ -123,6 +126,49 @@ public:
     CPPUNIT_ASSERT_EQUAL(String("Windows Media Audio 9.2 Lossless"), f.audioProperties()->codecName());
     CPPUNIT_ASSERT_EQUAL(String("VBR Quality 100, 44 kHz, 2 channel 16 bit 1-pass VBR"), f.audioProperties()->codecDescription());
     CPPUNIT_ASSERT_EQUAL(false, f.audioProperties()->isEncrypted());
+  }
+
+  void testEncrypted()
+  {
+    const ByteVector original =
+      PlainFile(TEST_FILE_PATH_C("silence-1.wma")).readAll();
+
+    // Returns the original file with an additional object in front of the other
+    // objects in its header. The header consists of a GUID (16 bytes), its size
+    // (8 bytes), the number of objects (4 bytes) and 2 reserved bytes.
+    const auto withHeaderObject = [&original](const ByteVector &guid) {
+      const ByteVector content("test", 4);
+      const ByteVector object =
+        guid + ByteVector::fromLongLong(24 + content.size(), false) + content;
+      return original.mid(0, 16) +
+             ByteVector::fromLongLong(original.toLongLong(16, false) + object.size(), false) +
+             ByteVector::fromUInt(original.toUInt(24, false) + 1, false) +
+             original.mid(28, 2) + object + original.mid(30);
+    };
+    const auto isEncrypted = [](const ByteVector &data) {
+      ByteVectorStream stream(data);
+      ASF::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT(f.audioProperties());
+      // The objects behind the additional object must still be read.
+      CPPUNIT_ASSERT_EQUAL(48000, f.audioProperties()->sampleRate());
+      CPPUNIT_ASSERT_EQUAL(String("test"), f.tag()->title());
+      return f.audioProperties()->isEncrypted();
+    };
+
+    CPPUNIT_ASSERT(!isEncrypted(original));
+    // Padding Object, 1806D474-CADF-4509-A4BA-9AABCB96AAE8
+    CPPUNIT_ASSERT(!isEncrypted(withHeaderObject(
+      ByteVector("\x74\xD4\x06\x18\xDF\xCA\x09\x45"
+                 "\xA4\xBA\x9A\xAB\xCB\x96\xAA\xE8", 16))));
+    // Content Encryption Object, 2211B3FB-BD23-11D2-B4B7-00A0C955FC6E
+    CPPUNIT_ASSERT(isEncrypted(withHeaderObject(
+      ByteVector("\xFB\xB3\x11\x22\x23\xBD\xD2\x11"
+                 "\xB4\xB7\x00\xA0\xC9\x55\xFC\x6E", 16))));
+    // Extended Content Encryption Object, 298AE614-2622-4C17-B935-DAE07EE9289C
+    CPPUNIT_ASSERT(isEncrypted(withHeaderObject(
+      ByteVector("\x14\xE6\x8A\x29\x22\x26\x17\x4C"
+                 "\xB9\x35\xDA\xE0\x7E\xE9\x28\x9C", 16))));
   }
 
   void testRead()
