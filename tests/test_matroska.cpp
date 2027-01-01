@@ -234,6 +234,7 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testComplexProperties);
   CPPUNIT_TEST(testOpenInvalid);
   CPPUNIT_TEST(testSegmentSizeChange);
+  CPPUNIT_TEST(testSegmentSizeChangeWithCues);
   CPPUNIT_TEST(testChapters);
   CPPUNIT_TEST(testSaveTypes);
   CPPUNIT_TEST(testSaveTypesBeforeCues);
@@ -1192,6 +1193,39 @@ public:
       CPPUNIT_ASSERT(f.isValid());
       CPPUNIT_ASSERT(f.tag(false));
       CPPUNIT_ASSERT(!f.attachments(false));
+    }
+  }
+
+  void testSegmentSizeChangeWithCues()
+  {
+    // The size of the segment is stored in 2 bytes, like in small files written
+    // by mkclean, so that its length changes when saving.
+    ByteVector fileData =
+      PlainFile(TEST_FILE_PATH_C("tags-before-cues.mkv")).readAll();
+    const ByteVector segmentId("\x18\x53\x80\x67", 4);
+    const int sizeOffset = fileData.find(segmentId) + 4;
+    const unsigned int segmentSize = fileData.size() - sizeOffset - 8;
+    fileData = fileData.mid(0, sizeOffset) +
+      ByteVector::fromUShort(static_cast<unsigned short>(0x4000 | segmentSize)) +
+      fileData.mid(sizeOffset + 8);
+
+    for(const auto writeStyle : {Matroska::WriteStyle::Compact,
+                                 Matroska::WriteStyle::DoNotShrink,
+                                 Matroska::WriteStyle::AvoidInsert}) {
+      ByteVectorStream stream(fileData);
+      {
+        Matroska::File f(&stream, true, AudioProperties::Accurate);
+        CPPUNIT_ASSERT(f.isValid());
+        f.tag(true)->setTitle(String(string(20000, 'x')));
+        CPPUNIT_ASSERT(f.save(writeStyle));
+      }
+      // The size is now stored in 8 bytes.
+      CPPUNIT_ASSERT_EQUAL('\x01', (*stream.data())[sizeOffset]);
+      // The file is only valid if the cues refer to the cluster.
+      stream.seek(0);
+      Matroska::File f(&stream, true, AudioProperties::Accurate);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT_EQUAL(String(string(20000, 'x')), f.tag()->title());
     }
   }
 
