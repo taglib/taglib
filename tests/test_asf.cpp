@@ -48,6 +48,7 @@ class TestASF : public CppUnit::TestFixture
   CPPUNIT_TEST(testOutOfRangeSampleRate);
   CPPUNIT_TEST(testLosslessProperties);
   CPPUNIT_TEST(testEncrypted);
+  CPPUNIT_TEST(testAdvancedEncrypted);
   CPPUNIT_TEST(testRead);
   CPPUNIT_TEST(testSaveMultipleValues);
   CPPUNIT_TEST(testSaveStream);
@@ -169,6 +170,66 @@ public:
     CPPUNIT_ASSERT(isEncrypted(withHeaderObject(
       ByteVector("\x14\xE6\x8A\x29\x22\x26\x17\x4C"
                  "\xB9\x35\xDA\xE0\x7E\xE9\x28\x9C", 16))));
+  }
+
+  void testAdvancedEncrypted()
+  {
+    const ByteVector original =
+      PlainFile(TEST_FILE_PATH_C("silence-1.wma")).readAll();
+    const int extensionPos = original.find(
+      ByteVector("\xB5\x03\xBF\x5F\x2E\xA9\xCF\x11"
+                 "\x8E\xE3\x00\xC0\x0C\x20\x53\x65", 16));
+    CPPUNIT_ASSERT(extensionPos > 0);
+
+    // Returns the original file with an additional object in front of the other
+    // objects in its header extension object, which consists of a GUID
+    // (16 bytes), its size (8 bytes), reserved fields (18 bytes), the size of
+    // the contained objects (4 bytes) and these objects.
+    const auto withExtensionObject = [&original, extensionPos](const ByteVector &guid) {
+      const unsigned int pos = extensionPos;
+      // No content encryption records, TagLib does not look at the content.
+      const ByteVector object =
+        guid + ByteVector::fromLongLong(26, false) + ByteVector(2, '\0');
+      return original.mid(0, 16) +
+             ByteVector::fromLongLong(original.toLongLong(16, false) + object.size(), false) +
+             original.mid(24, pos + 16 - 24) +
+             ByteVector::fromLongLong(original.toLongLong(pos + 16, false) + object.size(), false) +
+             original.mid(pos + 24, 18) +
+             ByteVector::fromUInt(original.toUInt(pos + 42, false) + object.size(), false) +
+             object + original.mid(pos + 46);
+    };
+
+    // Padding Object, 1806D474-CADF-4509-A4BA-9AABCB96AAE8
+    {
+      ByteVectorStream stream(withExtensionObject(
+        ByteVector("\x74\xD4\x06\x18\xDF\xCA\x09\x45"
+                   "\xA4\xBA\x9A\xAB\xCB\x96\xAA\xE8", 16)));
+      ASF::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT(!f.audioProperties()->isEncrypted());
+    }
+    // Advanced Content Encryption Object, 43058533-6981-49E6-9B74-AD12CB86D58C
+    ByteVectorStream stream(withExtensionObject(
+      ByteVector("\x33\x85\x05\x43\x81\x69\xE6\x49"
+                 "\x9B\x74\xAD\x12\xCB\x86\xD5\x8C", 16)));
+    {
+      ASF::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT(f.audioProperties()->isEncrypted());
+      // The objects behind the additional object must still be read.
+      CPPUNIT_ASSERT_EQUAL(48000, f.audioProperties()->sampleRate());
+      CPPUNIT_ASSERT_EQUAL(String("test"), f.tag()->title());
+      f.tag()->setTitle("changed");
+      CPPUNIT_ASSERT(f.save());
+    }
+    // The object must be kept when the file is saved.
+    {
+      stream.seek(0);
+      ASF::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      CPPUNIT_ASSERT(f.audioProperties()->isEncrypted());
+      CPPUNIT_ASSERT_EQUAL(String("changed"), f.tag()->title());
+    }
   }
 
   void testRead()

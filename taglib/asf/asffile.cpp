@@ -96,7 +96,7 @@ namespace
   const ByteVector codecListGuid("\x40\x52\xd1\x86\x1d\x31\xd0\x11\xa3\xa4\x00\xa0\xc9\x03\x48\xf6", 16);
   const ByteVector contentEncryptionGuid("\xFB\xB3\x11\x22\x23\xBD\xD2\x11\xB4\xB7\x00\xA0\xC9\x55\xFC\x6E", 16);
   const ByteVector extendedContentEncryptionGuid("\x14\xE6\x8A\x29\x22\x26\x17\x4C\xB9\x35\xDA\xE0\x7E\xE9\x28\x9C", 16);
-  const ByteVector advancedContentEncryptionGuid("\xB6\x9B\x07\x7A\xA4\xDA\x12\x4E\xA5\xCA\x91\xD3\x8D\xC1\x1A\x8D", 16);
+  const ByteVector advancedContentEncryptionGuid("\x33\x85\x05\x43\x81\x69\xE6\x49\x9B\x74\xAD\x12\xCB\x86\xD5\x8C", 16);
   constexpr unsigned int MAX_ASF_HEADER_EXTENSION_OBJECT_COUNT = 50000;
 
   bool attributeDataFits(File *file, long long size, offset_t &end)
@@ -514,6 +514,9 @@ void ASF::File::FilePrivate::HeaderExtensionObject::parse(ASF::File *file, long 
       obj = file->d->metadataLibraryObject;
     }
     else {
+      if(uid == advancedContentEncryptionGuid) {
+        file->d->properties->setEncrypted(true);
+      }
       obj = new UnknownObject(uid);
     }
     obj->parse(file, childSize);
@@ -808,8 +811,7 @@ void ASF::File::read()
     }
     else {
       if(guid == contentEncryptionGuid ||
-         guid == extendedContentEncryptionGuid ||
-         guid == advancedContentEncryptionGuid) {
+         guid == extendedContentEncryptionGuid) {
         d->properties->setEncrypted(true);
       }
       obj = new FilePrivate::UnknownObject(guid);
