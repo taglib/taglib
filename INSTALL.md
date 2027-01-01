@@ -33,6 +33,7 @@ CMakeLists.txt file.
 | `BUILD_EXAMPLES`        | Build examples                                     |
 | `BUILD_BINDINGS`        | Build C bindings                                   |
 | `BUILD_TESTING`         | Build unit tests                                   |
+| `ENABLE_HARDENING`      | Abort on indices out of range (default ON)         |
 | `TRACE_IN_RELEASE`      | Enable debug output in release builds              |
 | `WITH_ZLIB`             | Whether to build with ZLib (default ON)            |
 | `ZLIB_ROOT`             | Where to find ZLib's root directory                |

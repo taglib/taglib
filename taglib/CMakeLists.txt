@@ -560,6 +560,18 @@ target_link_libraries(tag
           $<$<BOOL:${HAVE_CXX_ATOMICS_WITH_LIBATOMIC}>:atomic>
 )
 
+if(ENABLE_HARDENING)
+  # Checks of libstdc++, libc++ and the MSVC STL which are made for release
+  # builds. _GLIBCXX_ASSERTIONS also enables the checks of ByteVector and List,
+  # independent of the standard library.
+  target_compile_definitions(tag PRIVATE _GLIBCXX_ASSERTIONS _MSVC_STL_HARDENING=1)
+  # Do not override a mode which is set by the user.
+  if(NOT CMAKE_CXX_FLAGS MATCHES "_LIBCPP_HARDENING_MODE")
+    target_compile_definitions(tag PRIVATE
+      _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_FAST)
+  endif()
+endif()
+
 set_target_properties(tag PROPERTIES
   VERSION ${TAGLIB_SOVERSION_MAJOR}.${TAGLIB_SOVERSION_MINOR}.${TAGLIB_SOVERSION_PATCH}
   SOVERSION ${TAGLIB_SOVERSION_MAJOR}
