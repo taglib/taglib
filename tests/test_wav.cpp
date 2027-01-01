@@ -151,7 +151,7 @@ namespace
   {
     return riffWithInfo({{"IART", ByteVector("A \x80 B", 5)},
                          {"IPRD", ByteVector("Caf\xE9 \x80", 6)},
-                         {"ICMT", ByteVector("\x93quoted\x94", 10)}},
+                         {"ICMT", ByteVector("\x93quoted\x94", 8)}},
                         1252);
   }
 
@@ -161,7 +161,7 @@ namespace
   {
     return riffWithInfoCset({{"IART", ByteVector("A \x80 B", 5)},
                              {"IPRD", ByteVector("Caf\xE9 \x80", 6)},
-                             {"ICMT", ByteVector("\x93quoted\x94", 10)}},
+                             {"ICMT", ByteVector("\x93quoted\x94", 8)}},
                             riffCsetPayloadWithLanguage(1252));
   }
 
