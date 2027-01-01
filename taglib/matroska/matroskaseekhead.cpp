@@ -118,6 +118,7 @@ bool Matroska::SeekHead::sizeChanged(Element &caller, offset_t delta)
   ID callerID = caller.id();
   if(callerID == static_cast<ID>(EBML::Element::Id::MkSegment)) {
     adjustOffset(delta);
+    segmentDataOffset += delta;
     return true;
   }
   // A seek head does not have to be the first element.
@@ -144,12 +145,15 @@ bool Matroska::SeekHead::sizeChanged(Element &caller, offset_t delta)
     }
   }
 
-  if(caller.data().isEmpty() && caller.size() + delta == 0) {
+  const offset_t callerSize = caller.data().isEmpty()
+    ? caller.size() : static_cast<offset_t>(caller.data().size());
+  if(callerSize + delta == 0) {
     // The caller element is removed, remove it from the seek head.
     it = std::find_if(entries.begin(), entries.end(),
       [callerID](const auto &a){ return a.first == callerID; });
     if(it != entries.end()) {
       entries.erase(it);
+      setNeedsRender(true);
     }
   }
   return true;

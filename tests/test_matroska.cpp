@@ -252,6 +252,11 @@ class TestMatroska : public CppUnit::TestFixture
   CPPUNIT_TEST(testSaveElementSizeAtLengthLimit);
   CPPUNIT_TEST(testRemoveElementBeforeCues);
   CPPUNIT_TEST(testSaveChainedSeekHead);
+  CPPUNIT_TEST(testSaveAgainAfterRemoval);
+  CPPUNIT_TEST(testSaveAgainAfterSegmentSizeChange);
+  CPPUNIT_TEST(testSaveAgainWithOtherWriteStyle);
+  CPPUNIT_TEST(testSaveAgainWhenNoLongerTrailing);
+  CPPUNIT_TEST(testSaveKeepsEmptyElements);
   CPPUNIT_TEST_SUITE_END();
 
 public:
@@ -2345,6 +2350,158 @@ public:
       CPPUNIT_ASSERT_EQUAL(title, f.tag()->title());
       CPPUNIT_ASSERT(!f.attachments(false));
     }
+  }
+
+  void testSaveAgainAfterRemoval()
+  {
+    for(const auto writeStyle : {Matroska::WriteStyle::Compact,
+                                 Matroska::WriteStyle::DoNotShrink,
+                                 Matroska::WriteStyle::AvoidInsert}) {
+      ByteVectorStream stream(PlainFile(TEST_FILE_PATH_C("no-tags.mka")).readAll());
+      Matroska::File f(&stream);
+      CPPUNIT_ASSERT(f.isValid());
+      f.attachments(true)->addAttachedFile(Matroska::AttachedFile(
+        ByteVector(500, 'x'), "cover.jpg", "image/jpeg", 1, "Cover"));
+      CPPUNIT_ASSERT(f.save(writeStyle));
+      f.attachments()->clear();
+      CPPUNIT_ASSERT(f.save(writeStyle));
+      {
+        // The file is only valid if the seek head has no entry for the
+        // removed attachments.
+        ByteVectorStream savedStream(*stream.data());
+        Matroska::File savedFile(&savedStream, true, AudioProperties::Accurate);
+        CPPUNIT_ASSERT(savedFile.isValid());
+        CPPUNIT_ASSERT(!savedFile.attachments(false));
+      }
+      // The attachments which are no longer in the file are not a new element.
+      f.tag(true)->setTitle("Title");
+      CPPUNIT_ASSERT(f.save(writeStyle));
+      {
+        ByteVectorStream savedStream(*stream.data());
+        Matroska::File savedFile(&savedStream, true, AudioProperties::Accurate);
+        CPPUNIT_ASSERT(savedFile.isValid());
+        CPPUNIT_ASSERT(!savedFile.attachments(false));
+        CPPUNIT_ASSERT_EQUAL(String("Title"), savedFile.tag()->title());
+      }
+    }
+  }
+
+  void testSaveAgainAfterSegmentSizeChange()
+  {
+    // The size of the segment is stored in 2 bytes, so that its length changes
+    // when saving.
+    ByteVector fileData =
+      PlainFile(TEST_FILE_PATH_C("tags-before-cues.mkv")).readAll();
+    const ByteVector segmentId("\x18\x53\x80\x67", 4);
+    const int sizeOffset = fileData.find(segmentId) + 4;
+    const unsigned int segmentSize = fileData.size() - sizeOffset - 8;
+    fileData = fileData.mid(0, sizeOffset) +
+      ByteVector::fromUShort(static_cast<unsigned short>(0x4000 | segmentSize)) +
+      fileData.mid(sizeOffset + 8);
+
+    ByteVectorStream stream(fileData);
+    Matroska::File f(&stream);
+    CPPUNIT_ASSERT(f.isValid());
+    f.tag(true)->setTitle(String(string(20000, 'x')));
+    CPPUNIT_ASSERT(f.save());
+    CPPUNIT_ASSERT_EQUAL('\x01', (*stream.data())[sizeOffset]);
+
+    // Both are added at the same position, and the second one is then moved.
+    f.chapters(true)->addChapterEdition(Matroska::ChapterEdition(
+      {Matroska::Chapter(0, 1000, {Matroska::Chapter::Display("Chapter", "eng")}, 1)},
+      true, false, 2));
+    f.attachments(true)->addAttachedFile(Matroska::AttachedFile(
+      ByteVector(500, 'x'), "cover.jpg", "image/jpeg", 1, "Cover"));
+    CPPUNIT_ASSERT(f.save());
+
+    ByteVectorStream savedStream(*stream.data());
+    Matroska::File savedFile(&savedStream, true, AudioProperties::Accurate);
+    CPPUNIT_ASSERT(savedFile.isValid());
+    CPPUNIT_ASSERT(savedFile.chapters(false));
+    CPPUNIT_ASSERT(savedFile.attachments(false));
+    CPPUNIT_ASSERT_EQUAL(String(string(20000, 'x')), savedFile.tag()->title());
+  }
+
+  void testSaveAgainWithOtherWriteStyle()
+  {
+    const ByteVector fileData =
+      PlainFile(TEST_FILE_PATH_C("tags-before-cues.mkv")).readAll();
+    for(const auto writeStyle : {Matroska::WriteStyle::DoNotShrink,
+                                 Matroska::WriteStyle::AvoidInsert}) {
+      ByteVectorStream stream(fileData);
+      Matroska::File f(&stream);
+      f.tag(true)->setTitle(String(string(300, 'x')));
+      CPPUNIT_ASSERT(f.save());
+      const offset_t compactLength = stream.length();
+      f.tag(true)->setTitle(String(string(3000, 'x')));
+      CPPUNIT_ASSERT(f.save());
+      f.tag(true)->setTitle(String(string(2000, 'x')));
+      CPPUNIT_ASSERT(f.save(writeStyle));
+      // The space which is no longer needed is removed again.
+      f.tag(true)->setTitle(String(string(300, 'x')));
+      CPPUNIT_ASSERT(f.save(Matroska::WriteStyle::Compact));
+      CPPUNIT_ASSERT_EQUAL(compactLength, stream.length());
+
+      ByteVectorStream savedStream(*stream.data());
+      Matroska::File savedFile(&savedStream, true, AudioProperties::Accurate);
+      CPPUNIT_ASSERT(savedFile.isValid());
+      CPPUNIT_ASSERT_EQUAL(String(string(300, 'x')), savedFile.tag()->title());
+    }
+  }
+
+  void testSaveAgainWhenNoLongerTrailing()
+  {
+    ByteVectorStream stream(PlainFile(TEST_FILE_PATH_C("no-tags.mka")).readAll());
+    Matroska::File f(&stream);
+    f.tag(true)->setTitle(String(string(300, 'x')));
+    CPPUNIT_ASSERT(f.save());
+    // The tags are the last element and can shrink.
+    const offset_t length = stream.length();
+    f.tag(true)->setTitle(String(string(200, 'x')));
+    CPPUNIT_ASSERT(f.save(Matroska::WriteStyle::AvoidInsert));
+    CPPUNIT_ASSERT_EQUAL(length - 100, stream.length());
+
+    // Now they are followed by the attachments, which must not be moved.
+    f.attachments(true)->addAttachedFile(Matroska::AttachedFile(
+      ByteVector(500, 'x'), "cover.jpg", "image/jpeg", 1, "Cover"));
+    CPPUNIT_ASSERT(f.save(Matroska::WriteStyle::AvoidInsert));
+    const offset_t lengthWithAttachments = stream.length();
+    f.tag(true)->setTitle(String(string(100, 'x')));
+    CPPUNIT_ASSERT(f.save(Matroska::WriteStyle::AvoidInsert));
+    CPPUNIT_ASSERT_EQUAL(lengthWithAttachments, stream.length());
+
+    ByteVectorStream savedStream(*stream.data());
+    Matroska::File savedFile(&savedStream, true, AudioProperties::Accurate);
+    CPPUNIT_ASSERT(savedFile.isValid());
+    CPPUNIT_ASSERT(savedFile.attachments(false));
+    CPPUNIT_ASSERT_EQUAL(String(string(100, 'x')), savedFile.tag()->title());
+  }
+
+  void testSaveKeepsEmptyElements()
+  {
+    const ByteVector fileData =
+      PlainFile(TEST_FILE_PATH_C("no-tags.mka")).readAll();
+    ByteVectorStream stream(fileData);
+    Matroska::File f(&stream);
+    const auto tag = f.tag(true);
+    const auto attachments = f.attachments(true);
+    const auto chapters = f.chapters(true);
+    CPPUNIT_ASSERT(f.save());
+    CPPUNIT_ASSERT(fileData == *stream.data());
+
+    // The objects still belong to the file and can be used.
+    CPPUNIT_ASSERT(tag == f.tag(false));
+    CPPUNIT_ASSERT(attachments == f.attachments(false));
+    CPPUNIT_ASSERT(chapters == f.chapters(false));
+    tag->setTitle("Title");
+    CPPUNIT_ASSERT(f.save());
+
+    ByteVectorStream savedStream(*stream.data());
+    Matroska::File savedFile(&savedStream, true, AudioProperties::Accurate);
+    CPPUNIT_ASSERT(savedFile.isValid());
+    CPPUNIT_ASSERT_EQUAL(String("Title"), savedFile.tag()->title());
+    CPPUNIT_ASSERT(!savedFile.attachments(false));
+    CPPUNIT_ASSERT(!savedFile.chapters(false));
   }
 
   void testUnknownSizeSegment()

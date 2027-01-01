@@ -48,7 +48,7 @@ namespace TagLib {
     private:
       ByteVector renderInternal() override;
       List<std::pair<unsigned int, offset_t>> entries;
-      const offset_t segmentDataOffset;
+      offset_t segmentDataOffset;
     };
   }
 }
