@@ -522,33 +522,25 @@ bool Matroska::File::save(WriteStyle writeStyle)
   // the file is modified, otherwise it would be lost.
   loadAttachedFileData();
 
-  // Do not create new attachments, chapters or tags and corresponding
-  // seek head entries if only empty objects were created.
-  if(d->chapters && d->chapters->chapterEditionList().isEmpty() &&
-     d->chapters->size() == 0 && d->chapters->offset() == 0 &&
-     d->chapters->data().isEmpty()) {
-    d->chapters.reset();
-  }
-  if(d->attachments && d->attachments->attachedFileList().isEmpty() &&
-     d->attachments->size() == 0 && d->attachments->offset() == 0 &&
-     d->attachments->data().isEmpty()) {
-    d->attachments.reset();
-  }
-  if(d->tag && d->tag->isEmpty() &&
-     d->tag->size() == 0 && d->tag->offset() == 0 &&
-     d->tag->data().isEmpty()) {
-    d->tag.reset();
-  }
-
   List<Element *> renderList;
   List<Element *> newElements;
 
-  // List of all possible elements we can write
-  List<Element *> elements {
-    d->chapters.get(),
-    d->attachments.get(),
-    d->tag.get()
-  };
+  // List of all possible elements we can write. Do not create new chapters,
+  // attachments or tags and corresponding seek head entries if only empty
+  // objects were created, or if they were removed by an earlier save. Such
+  // objects are kept, because the caller can have a pointer to them.
+  List<Element *> elements;
+  if(d->chapters &&
+     (d->chapters->size() > 0 || !d->chapters->chapterEditionList().isEmpty())) {
+    elements.append(d->chapters.get());
+  }
+  if(d->attachments &&
+     (d->attachments->size() > 0 || !d->attachments->attachedFileList().isEmpty())) {
+    elements.append(d->attachments.get());
+  }
+  if(d->tag && (d->tag->size() > 0 || !d->tag->isEmpty())) {
+    elements.append(d->tag.get());
+  }
 
   /* Build render list. New elements will be added
    * to the end of the file. For new elements,
@@ -559,8 +551,6 @@ bool Matroska::File::save(WriteStyle writeStyle)
    *   3. Tags
    */
   for(auto element : elements) {
-    if(!element)
-      continue;
     if(element->size())
       renderList.append(element);
     else {
@@ -580,6 +570,12 @@ bool Matroska::File::save(WriteStyle writeStyle)
   auto sortAscending = [](const auto a, const auto b) { return a->offset() < b->offset(); };
   renderList.sort(sortAscending);
   renderList.append(newElements);
+
+  // Do not use the configuration of an earlier save.
+  for(const auto element : renderList) {
+    element->setWriteStyle(WriteStyle::Compact);
+    element->setIsTrailingInSegment(false);
+  }
 
   // Configure write style on each data element. Determines whether elements
   // may be padded (DoNotShrink/AvoidInsert) or moved to the end (AvoidInsert).

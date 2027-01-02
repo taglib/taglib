@@ -55,7 +55,7 @@ namespace TagLib {
       ByteVector renderInternal() override;
 
       CuePointList cuePoints;
-      const offset_t segmentDataOffset;
+      offset_t segmentDataOffset;
     };
 
     class CuePoint
