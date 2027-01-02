@@ -47,20 +47,36 @@ namespace {
 // or an element inside the cluster is not valid, it ends at maxOffset.
 offset_t findClusterDataSize(File &file, offset_t maxOffset)
 {
+  // Most elements are small blocks, so read several of them at once. The
+  // header of an element has at most 4 bytes for the ID and 8 for the size.
+  constexpr unsigned int maxHeaderSize = 12;
+  constexpr size_t bufferSize = 4096;
   const offset_t dataOffset = file.tell();
   offset_t endOffset = maxOffset;
   offset_t offset = dataOffset;
+  ByteVector buffer;
+  offset_t bufferOffset = offset;
   while(offset < maxOffset) {
-    file.seek(offset);
-    const unsigned int uintId = EBML::Element::readId(file);
-    if(!uintId)
+    if(offset + maxHeaderSize > bufferOffset + buffer.size()) {
+      file.seek(offset);
+      buffer = file.readBlock(bufferSize);
+      bufferOffset = offset;
+    }
+    const auto position = static_cast<unsigned int>(offset - bufferOffset);
+    if(position >= buffer.size())
       break;
+    const unsigned int idLength = EBML::VINTSizeLength<4>(buffer[position]);
+    if(!idLength || position + idLength >= buffer.size())
+      break;
+    const unsigned int uintId = buffer.toUInt(position, idLength, true);
     if(EBML::isTopLevelElement(static_cast<EBML::Element::Id>(uintId))) {
       endOffset = offset;
       break;
     }
-    const auto [sizeLength, dataSize] = EBML::readVINT(file);
-    offset = file.tell();
+    const auto [sizeLength, dataSize] =
+      EBML::parseVINT(buffer.mid(position + idLength,
+        EBML::VINTSizeLength<8>(buffer[position + idLength])));
+    offset += idLength + sizeLength;
     if(!sizeLength || EBML::isUnknownSize(sizeLength, dataSize) ||
        static_cast<int64_t>(dataSize) > maxOffset - offset)
       break;
